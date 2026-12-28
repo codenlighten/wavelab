@@ -6,12 +6,24 @@
 // dependency for what's a flat record.
 //
 //   {
-//     "wavelab_fingerprint_version": 1,
+//     "wavelab_fingerprint_version": 2,
 //     "scene":   { ... source/grid/medium config ... },
 //     "scalars": { name: value, ... },
 //     "spectral": [v0, v1, ..., vN-1],
-//     "spectral_freqs": [f0, f1, ..., fN-1]
+//     "spectral_freqs": [f0, f1, ..., fN-1],
+//     "probes":  { n_probes, n_bands, radius, center, positions, ... },
+//     "angular": [a0, ..., a_{n_probes-1}]
 //   }
+//
+// VERSION 2 (Phase 8.3b, multi-probe): `spectral` may hold the
+// concatenation of `n_probes` per-probe spectra of `n_bands` bins each,
+// laid out probe-major. `probes` describes that layout and where the
+// probes sat; `angular` is the per-probe energy contrast vector.
+//
+// v1 files remain readable: they carry no `probes` block, which is read
+// back as the degenerate single-probe layout (n_probes = 1, n_bands =
+// spectral.size()). Code that only wants the old behaviour can keep
+// ignoring both new members.
 //
 
 #include "core/types.hpp"
@@ -24,13 +36,31 @@
 
 namespace wavelab {
 
-struct Fingerprint {
-    static constexpr int kVersion = 1;
+// Describes a v2 multi-probe `spectral` layout. For a v1 / single-probe
+// fingerprint this is the degenerate case n_probes == 1.
+struct ProbeLayout {
+    Index             n_probes = 1;
+    Index             n_bands  = 0;   // bins per probe; 0 == unknown (v1)
+    Real              radius   = Real{0};
+    std::vector<Real> center;         // D entries, world coords
+    std::vector<Real> positions;      // n_probes × D, probe-major
+    bool              per_probe_normalized = false;
+    Index             clamped    = 0; // probes pushed inside the domain
+    Index             duplicates = 0; // probes sharing a cell with an earlier one
 
+    bool multi() const noexcept { return n_probes > 1; }
+};
+
+struct Fingerprint {
+    static constexpr int kVersion = 2;
+
+    int                                          version = kVersion;
     std::string                                  scene_name;
     std::unordered_map<std::string, Real>        scalars;       // R_E, S_wave, C_φ, H_E, etc.
-    std::vector<Real>                            spectral;      // P(ω_k) bins
+    std::vector<Real>                            spectral;      // P(ω_k) bins (probe-major if multi)
     std::vector<Real>                            spectral_freqs;
+    ProbeLayout                                  probes;        // v2 layout descriptor
+    std::vector<Real>                            angular;       // v2 per-probe energy contrast
     std::unordered_map<std::string, std::string> meta;          // free-form (engine version, date)
 };
 

@@ -8,8 +8,24 @@ See [`overview.md`](overview.md) for the full equation map.
 
 ## Status
 
-**Phase 0** — project skeleton. Core types (`Grid<D>`, `Field<T,D>`),
-CMake build, doctest unit tests, empty GUI window via raylib + ImGui.
+**Phase 9 / 8.3b.** 1D–3D FDTD (CPU+OpenMP, CUDA 3D backend built but not
+yet wired into `wavecli`), PDB/SDF parsers, density + pseudo-charge +
+hydrophobicity media, harmonic/pulse/impulse sources, PML, FFT spectral
+fingerprints, multi-probe angular fingerprints (Fingerprint v2), CLI, GUI,
+Python bindings, and 85 tests.
+
+**Scientific status: the engine does physics, not yet biology.** Across
+Phases 8–9 every discriminator that separates known binders from decoys
+turns out to be rank-correlated with ligand atom count; the features that
+are provably size-independent score at chance. Read these before trusting
+any AUC in this repo:
+
+- [`bench/RESULTS.md`](bench/RESULTS.md) — ligand-family benchmarks
+- [`bench/RESULTS_PHASE8.md`](bench/RESULTS_PHASE8.md) — multi-target, real co-crystals
+- [`bench/RESULTS_PHASE9_ANGULAR.md`](bench/RESULTS_PHASE9_ANGULAR.md) — multi-probe angular fingerprints, and why more probes did not help
+
+Report any new feature's rank correlation with atom count alongside its
+AUC; on current evidence an AUC without that control cannot be read.
 
 The phased implementation plan lives at
 `~/.claude/plans/composed-snuggling-corbato.md`.

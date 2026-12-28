@@ -113,6 +113,16 @@ struct Parser {
             pos += 4;
             return std::nan("");
         }
+        if (c == 't') {  // true  -> 1
+            if (s.substr(pos, 4) != "true") fail("expected true");
+            pos += 4;
+            return Real{1};
+        }
+        if (c == 'f') {  // false -> 0
+            if (s.substr(pos, 5) != "false") fail("expected false");
+            pos += 5;
+            return Real{0};
+        }
         return parse_number();
     }
 
@@ -159,7 +169,7 @@ struct Parser {
 std::string fingerprint_to_json(Fingerprint const& fp) {
     std::ostringstream os;
     os << "{\n";
-    os << "  \"wavelab_fingerprint_version\": " << Fingerprint::kVersion << ",\n";
+    os << "  \"wavelab_fingerprint_version\": " << fp.version << ",\n";
     os << "  \"scene_name\": "; write_json_string(os, fp.scene_name); os << ",\n";
 
     // scalars — sorted for deterministic output
@@ -189,6 +199,31 @@ std::string fingerprint_to_json(Fingerprint const& fp) {
     write_real_array("spectral", fp.spectral);          os << ",\n";
     write_real_array("spectral_freqs", fp.spectral_freqs); os << ",\n";
 
+    // probes — v2 multi-probe layout descriptor. Emitted unconditionally
+    // so a reader never has to guess; n_probes == 1 is the old geometry.
+    os << "  \"probes\": {\n";
+    os << "    \"n_probes\": " << fp.probes.n_probes << ",\n";
+    os << "    \"n_bands\": "  << fp.probes.n_bands  << ",\n";
+    os << "    \"radius\": ";   write_real(os, fp.probes.radius); os << ",\n";
+    os << "    \"per_probe_normalized\": "
+       << (fp.probes.per_probe_normalized ? "true" : "false") << ",\n";
+    os << "    \"clamped\": "    << fp.probes.clamped    << ",\n";
+    os << "    \"duplicates\": " << fp.probes.duplicates << ",\n";
+    os << "    \"center\": [";
+    for (std::size_t i = 0; i < fp.probes.center.size(); ++i) {
+        if (i) os << ", ";
+        write_real(os, fp.probes.center[i]);
+    }
+    os << "],\n";
+    os << "    \"positions\": [";
+    for (std::size_t i = 0; i < fp.probes.positions.size(); ++i) {
+        if (i) os << ", ";
+        write_real(os, fp.probes.positions[i]);
+    }
+    os << "]\n  },\n";
+
+    write_real_array("angular", fp.angular); os << ",\n";
+
     // meta — sorted
     os << "  \"meta\": {";
     {
@@ -217,7 +252,7 @@ Fingerprint fingerprint_from_json(std::string const& text) {
         auto key = p.parse_string();
         p.expect(':');
         if (key == "wavelab_fingerprint_version") {
-            (void)p.parse_value_as_real();
+            fp.version = static_cast<int>(p.parse_value_as_real());
         } else if (key == "scene_name") {
             fp.scene_name = p.parse_string();
         } else if (key == "scalars") {
@@ -233,6 +268,35 @@ Fingerprint fingerprint_from_json(std::string const& text) {
             fp.spectral = p.parse_real_array();
         } else if (key == "spectral_freqs") {
             fp.spectral_freqs = p.parse_real_array();
+        } else if (key == "angular") {
+            fp.angular = p.parse_real_array();
+        } else if (key == "probes") {
+            p.expect('{');
+            while (p.peek() != '}') {
+                auto k = p.parse_string();
+                p.expect(':');
+                if (k == "center") {
+                    fp.probes.center = p.parse_real_array();
+                } else if (k == "positions") {
+                    fp.probes.positions = p.parse_real_array();
+                } else if (k == "n_probes") {
+                    fp.probes.n_probes = static_cast<Index>(p.parse_value_as_real());
+                } else if (k == "n_bands") {
+                    fp.probes.n_bands = static_cast<Index>(p.parse_value_as_real());
+                } else if (k == "radius") {
+                    fp.probes.radius = p.parse_value_as_real();
+                } else if (k == "per_probe_normalized") {
+                    fp.probes.per_probe_normalized = (p.parse_value_as_real() != Real{0});
+                } else if (k == "clamped") {
+                    fp.probes.clamped = static_cast<Index>(p.parse_value_as_real());
+                } else if (k == "duplicates") {
+                    fp.probes.duplicates = static_cast<Index>(p.parse_value_as_real());
+                } else {
+                    p.skip_value();
+                }
+                if (p.peek() == ',') ++p.pos;
+            }
+            ++p.pos;
         } else if (key == "meta") {
             p.expect('{');
             while (p.peek() != '}') {
@@ -246,6 +310,12 @@ Fingerprint fingerprint_from_json(std::string const& text) {
             p.skip_value();
         }
         if (p.peek() == ',') ++p.pos;
+    }
+    // v1 back-compat: no `probes` block means one probe over the whole
+    // spectral vector. Leaves v1 prototypes usable against v2 readers.
+    if (fp.probes.n_bands == 0) {
+        fp.probes.n_probes = 1;
+        fp.probes.n_bands  = static_cast<Index>(fp.spectral.size());
     }
     return fp;
 }

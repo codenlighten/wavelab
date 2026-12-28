@@ -16,6 +16,11 @@
 //   --steps N     FDTD steps (default 400)
 //   --probe I,J[,K]   probe cell for spectrum
 //                     (default: PAST scatterer if --add-sdf, else nx/4,ny/2)
+//   --probes N        multi-probe array of N probes around the pocket
+//                     (Fingerprint v2; N=1 keeps single-probe geometry)
+//   --probe-radius R  probe sphere/circle radius in Å (default: --region R)
+//   --probe-normalize L2-normalize each probe spectrum before concatenating
+//   --bands N         spectral bins per probe (default 16)
 //   --slice-z Z   z-pos for PDB midplane slice (2D only)
 //   --slice-t T   slice thickness in Å (2D only, default 4.0)
 //   --pulse       broadband Gaussian-pulse source (recommended for spectral
@@ -56,6 +61,7 @@
 #include "score/calibration.hpp"
 #include "score/energy.hpp"
 #include "score/entropy.hpp"
+#include "score/probe_array.hpp"
 #include "score/scattering.hpp"
 #include "score/similarity.hpp"
 #include "score/spectral.hpp"
@@ -127,6 +133,24 @@ struct Args {
     // ligand chemistry registers immediately and at sharper amplitude.
     bool        source_at_set = false;
     Vec<3>      source_at{0.0_r, 0.0_r, 0.0_r};
+
+    // Phase 8.3b multi-probe (Fingerprint v2). `probes` > 1 switches the
+    // spectral vector from one probe cell to an array of probes on a
+    // sphere/circle around the pocket, and adds the scale-free angular
+    // features. 1 keeps the historical single-probe geometry.
+    // Grid placement. By default the grid origin is the scene bounding-box
+    // minimum, which puts the pocket wherever the protein's extent happens
+    // to put it — often inside the 20-cell PML absorbing layer, where the
+    // field is deliberately damped. --grid-center centers the domain on a
+    // world coordinate (normally the pocket) so the region of interest and
+    // its probe sphere sit in the undamped interior.
+    bool        grid_center_set = false;
+    Vec<3>      grid_center{0.0_r, 0.0_r, 0.0_r};
+
+    std::size_t probes_n   = 1;
+    Real        probe_radius = -1.0_r;   // < 0 → auto (region_half)
+    bool        probe_normalize = false; // per-probe L2 before concatenation
+    std::size_t bands      = 16;         // spectral bins PER PROBE
 };
 
 void print_usage() {
@@ -164,6 +188,18 @@ void print_usage() {
     std::puts("  --source-at X,Y,Z place the source at this world coord");
     std::puts("                    (default: grid corner). In-pocket source mode");
     std::puts("                    puts the ligand in the source's near-field.");
+    std::puts("  --grid-center X,Y,Z  center the grid on this world coord");
+    std::puts("                   (default: scene bbox min as origin). Use the");
+    std::puts("                   pocket center to keep the region of interest");
+    std::puts("                   out of the PML absorbing layer.");
+    std::puts("  --probes N       multi-probe array: N probes on a sphere");
+    std::puts("                   (3D) / circle (2D) around the pocket center.");
+    std::puts("                   N=1 (default) keeps the single-probe geometry.");
+    std::puts("  --probe-radius R probe sphere radius in Å (default: --region R)");
+    std::puts("  --probe-normalize  L2-normalize each probe's spectrum before");
+    std::puts("                   concatenation, so prototype cosine compares");
+    std::puts("                   scattering PATTERN rather than magnitude.");
+    std::puts("  --bands N        spectral bins per probe (default 16)");
     std::puts("  --prototype <dir> compute binder_correlation vs prototype");
     std::puts("  --csv <path>     append CSV row to <path>");
 }
@@ -214,6 +250,28 @@ std::optional<Args> parse_args(int argc, char** argv) {
         }
         else if (s == "--slice-z")   { a.slice_z = static_cast<Real>(std::atof(need("--slice-z"))); a.slice_z_set = true; }
         else if (s == "--slice-t")   { a.slice_t = static_cast<Real>(std::atof(need("--slice-t"))); }
+        else if (s == "--grid-center") {
+            char const* v = need("--grid-center");
+            Real x, y, z;
+            if (std::sscanf(v, "%g,%g,%g", &x, &y, &z) != 3) {
+                std::fprintf(stderr, "--grid-center expects X,Y,Z (got %s)\n", v);
+                std::exit(2);
+            }
+            a.grid_center = Vec<3>{x, y, z};
+            a.grid_center_set = true;
+        }
+        else if (s == "--probes") {
+            long long const v = std::atoll(need("--probes"));
+            if (v < 1) { std::fprintf(stderr, "--probes must be >= 1\n"); std::exit(2); }
+            a.probes_n = static_cast<std::size_t>(v);
+        }
+        else if (s == "--probe-radius") { a.probe_radius = static_cast<Real>(std::atof(need("--probe-radius"))); }
+        else if (s == "--probe-normalize") { a.probe_normalize = true; }
+        else if (s == "--bands") {
+            long long const v = std::atoll(need("--bands"));
+            if (v < 1) { std::fprintf(stderr, "--bands must be >= 1\n"); std::exit(2); }
+            a.bands = static_cast<std::size_t>(v);
+        }
         else if (s == "--prototype") { a.prototype_dir = need("--prototype"); }
         else if (s == "--csv")       { a.csv_path = need("--csv"); }
         else if (s == "--pulse")     { a.pulse_source = true; }
@@ -434,6 +492,36 @@ IVec<D> resolve_probe(Args const& a) {
     }
 }
 
+// Resolve the "focus" point in world coords — the pocket center that both
+// regional energy and the multi-probe array are organized around.
+//
+// Priority: --region center, else --place-at, else the scene centroid.
+// Previously this lived inline in the regional-energy block and was typed
+// Vec<3> even for D == 2; hoisting it keeps the probe array and the region
+// provably centered on the same point.
+template <int D>
+Vec<D> resolve_focus_center(Args const& a, MolecularScene<D> const& scene) {
+    Vec<D> rc{};
+    if (a.region_set) {
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d)
+            rc[d] = a.region_center[d];
+        return rc;
+    }
+    if (a.place_at_set) {
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d)
+            rc[d] = a.place_at[d];
+        return rc;
+    }
+    if (!scene.atoms.empty()) {
+        for (auto const& at : scene.atoms)
+            for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d)
+                rc[d] += at.pos[d];
+        Real const inv = Real{1} / static_cast<Real>(scene.atoms.size());
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) rc[d] *= inv;
+    }
+    return rc;
+}
+
 // --- Pipeline body, templated on D ---------------------------------------
 
 template <int D>
@@ -443,7 +531,17 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
         return 2;
     }
 
-    Grid<D> grid = make_grid<D>(a, scene.box_min);
+    // Grid origin: bbox min by default, or placed so that --grid-center
+    // sits at the middle of the domain.
+    Vec<D> origin = scene.box_min;
+    if (a.grid_center_set) {
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+            Index const n = (d == 0) ? a.nx : (d == 1) ? a.ny : a.nz;
+            origin[d] = a.grid_center[d]
+                      - 0.5_r * static_cast<Real>(n) * a.dx;
+        }
+    }
+    Grid<D> grid = make_grid<D>(a, origin);
     Real const c0 = 1.0_r;
 
     // Splat density + optional charge / hydrophobicity fields, assemble n(x).
@@ -469,7 +567,8 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
     build_medium_from_fields<D>(medium, &rho,
                                 charge_field.get(), hydro_field.get(),
                                 c0, w);
-    apply_pml(medium, PmlSpec{/*cells=*/20, /*alpha_max_factor=*/2.0_r,
+    Index const pml_cells = 20;
+    apply_pml(medium, PmlSpec{pml_cells, /*alpha_max_factor=*/2.0_r,
                               /*polynomial_order=*/3});
 
     Real const dt = 0.4_r * cfl_dt_max<D>(grid, c0);
@@ -486,12 +585,76 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
             src, /*amp=*/1.0_r, a.freq));
     }
 
+    // Focus point shared by the probe array and the regional energy box.
+    Vec<D> const focus = resolve_focus_center<D>(a, scene);
+
+    // Probe geometry. Single probe (default) keeps the historical cell;
+    // --probes N > 1 builds an array on a sphere/circle about `focus`.
+    bool const multi = a.probes_n > 1;
+    Real const probe_r = (a.probe_radius >= Real{0}) ? a.probe_radius
+                                                     : a.region_half;
     IVec<D> probe = resolve_probe<D>(a);
     std::vector<Real> series;
-    series.reserve(static_cast<std::size_t>(a.steps));
+    ProbeArray<D> probe_array;
+    if (multi) {
+        probe_array = make_probe_array<D>(grid, focus, probe_r, a.probes_n,
+                                          a.steps);
+    } else {
+        series.reserve(static_cast<std::size_t>(a.steps));
+    }
+
+    std::size_t fp_probes_in_pml = 0;
+
+    // --- PML overlap check ------------------------------------------------
+    //
+    // The PML is an absorbing sponge: any measurement taken inside it is
+    // damped by construction, so a probe or pocket that lands there reports
+    // attenuation geometry rather than ligand scattering. With the default
+    // origin (scene bbox min) the pocket lands wherever the protein's
+    // extent puts it, and for compact grids that is routinely inside the
+    // layer. This silently corrupted a whole benchmark run before the check
+    // existed — fail loudly instead.
+    {
+        auto in_pml = [&](IVec<D> const& cell) {
+            for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+                if (cell[d] < pml_cells || cell[d] > grid.shape[d] - 1 - pml_cells)
+                    return true;
+            }
+            return false;
+        };
+        IVec<D> focus_cell{};
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+            focus_cell[d] = static_cast<Index>(std::lround(static_cast<double>(
+                (focus[d] - grid.origin[d]) / grid.spacing[d])));
+        }
+        if (in_pml(focus_cell)) {
+            std::fprintf(stderr,
+                "warning: the region/pocket center is INSIDE the %lld-cell PML "
+                "absorbing layer — regional energy and any probe near it are "
+                "damped by the boundary, not by the ligand. Pass --grid-center "
+                "to center the domain on the pocket.\n",
+                static_cast<long long>(pml_cells));
+        }
+        if (multi) {
+            std::size_t n_in = 0;
+            for (auto const& cell : probe_array.cells) if (in_pml(cell)) ++n_in;
+            if (n_in > 0) {
+                std::fprintf(stderr,
+                    "warning: %zu/%zu probes lie inside the %lld-cell PML "
+                    "absorbing layer; their spectra are boundary-damped and the "
+                    "angular features are not trustworthy. Use --grid-center, a "
+                    "larger grid, or a smaller --probe-radius.\n",
+                    n_in, probe_array.size(),
+                    static_cast<long long>(pml_cells));
+            }
+            fp_probes_in_pml = n_in;
+        }
+    }
+
     for (Index s = 0; s < a.steps; ++s) {
         sim.step();
-        probe_record<D>(sim.current(), probe, series);
+        if (multi) probe_array.record(sim.current());
+        else       probe_record<D>(sim.current(), probe, series);
     }
 
     Fingerprint fp;
@@ -507,19 +670,7 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
                    || !a.add_pdb_path.empty();
     if constexpr (D == 2 || D == 3) {
         if (has_region) {
-            Vec<3> rc = a.region_set ? a.region_center : a.place_at;
-            // If not user-set, also fall back to scene centroid when
-            // no place_at was given.
-            if (!a.region_set && !a.place_at_set && !scene.atoms.empty()) {
-                Vec<D> pc{};
-                for (auto const& at : scene.atoms)
-                    for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d)
-                        pc[d] += at.pos[d];
-                Real const inv = Real{1} / static_cast<Real>(scene.atoms.size());
-                for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
-                    rc[d] = pc[d] * inv;
-                }
-            }
+            Vec<D> const& rc = focus;
             // World → cell index (round, then clamp via make_probe_region).
             IVec<D> center{};
             for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
@@ -544,19 +695,114 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
     fp.scalars["entropy"]     = energy_entropy<D>(e_field);
     fp.scalars["focus_score"] = focus_score<D>(e_field);
 
-    auto power = compute_power_spectrum(series);
-    auto freqs = compute_frequency_axis(series.size(), dt);
-    auto bins  = spectral_fingerprint_logbins(power, freqs, /*nbands=*/16,
-                                              /*f_min=*/0.1_r, /*f_max=*/10.0_r);
-    fp.spectral       = bins;
-    fp.spectral_freqs = std::vector<Real>(bins.size(), 0.0_r);
-    if (!bins.empty()) {
-        Real const log_lo = std::log(0.1_r);
-        Real const log_hi = std::log(10.0_r);
-        Real const dlog   = (log_hi - log_lo) / static_cast<Real>(bins.size());
-        for (std::size_t i = 0; i < bins.size(); ++i) {
-            fp.spectral_freqs[i] = std::exp(log_lo + (static_cast<Real>(i) + 0.5_r) * dlog);
+    // --- Spectral fingerprint -------------------------------------------
+    //
+    // Single probe: one length-`bands` vector, as in v1.
+    // Multi-probe:  `bands` bins per probe, concatenated probe-major, plus
+    //               the scale-free angular features.
+    Real const f_min = 0.1_r;
+    Real const f_max = 10.0_r;
+    std::size_t const nbands = a.bands;
+
+    // Log-bin center frequencies — one block, reused per probe.
+    std::vector<Real> band_freqs(nbands, 0.0_r);
+    {
+        Real const log_lo = std::log(f_min);
+        Real const log_hi = std::log(f_max);
+        Real const dlog   = (log_hi - log_lo) / static_cast<Real>(nbands);
+        for (std::size_t i = 0; i < nbands; ++i) {
+            band_freqs[i] = std::exp(log_lo + (static_cast<Real>(i) + 0.5_r) * dlog);
         }
+    }
+
+    if (multi) {
+        std::vector<std::vector<Real>> per_probe;
+        per_probe.reserve(probe_array.size());
+        for (std::size_t p = 0; p < probe_array.size(); ++p) {
+            auto power = compute_power_spectrum(probe_array.series[p]);
+            auto freqs = compute_frequency_axis(probe_array.series[p].size(), dt);
+            per_probe.push_back(spectral_fingerprint_logbins(
+                power, freqs, nbands, f_min, f_max));
+        }
+
+        fp.spectral = flatten_probe_spectra(per_probe, a.probe_normalize);
+        // Frequency axis repeats once per probe so index i of `spectral`
+        // always has a matching frequency at index i.
+        fp.spectral_freqs.clear();
+        fp.spectral_freqs.reserve(fp.spectral.size());
+        for (std::size_t p = 0; p < per_probe.size(); ++p) {
+            fp.spectral_freqs.insert(fp.spectral_freqs.end(),
+                                     band_freqs.begin(), band_freqs.end());
+        }
+
+        auto const energies = probe_band_energies(per_probe);
+        fp.angular = angular_contrast(energies);
+
+        // Silent probes mean the run ended before the wavefront reached
+        // them. The angular features would then encode wavefront arrival,
+        // not scattering — a result that looks perfectly reasonable and is
+        // entirely an artifact. Surface it loudly and record it.
+        std::size_t const silent = count_silent_probes(energies);
+        fp.scalars["probes_silent"]  = static_cast<Real>(silent);
+        fp.scalars["probes_in_pml"]  = static_cast<Real>(fp_probes_in_pml);
+        if (silent > 0) {
+            std::fprintf(stderr,
+                "warning: %zu/%zu probes recorded zero energy — the wave did "
+                "not reach them in %lld steps. Angular features measure "
+                "wavefront arrival, NOT scattering; increase --steps.\n",
+                silent, probe_array.size(),
+                static_cast<long long>(a.steps));
+        }
+
+        // The three scale-free discriminators. Each is unchanged when every
+        // probe's energy is multiplied by a common factor, so none of them
+        // can be explained by "this ligand has more atoms in the way".
+        fp.scalars["angular_anisotropy"]      = angular_anisotropy(energies);
+        fp.scalars["angular_entropy"]         = angular_entropy(energies);
+        fp.scalars["angular_entropy_norm"]    = angular_entropy_normalized(energies);
+        fp.scalars["spectral_centroid_spread"] =
+            spectral_centroid_spread(per_probe, band_freqs);
+
+        fp.probes.n_probes = static_cast<Index>(probe_array.size());
+        fp.probes.n_bands  = static_cast<Index>(nbands);
+        fp.probes.radius   = probe_r;
+        fp.probes.per_probe_normalized = a.probe_normalize;
+        fp.probes.clamped    = static_cast<Index>(probe_array.clamped);
+        fp.probes.duplicates = static_cast<Index>(probe_array.duplicates);
+        fp.probes.center.assign(focus.begin(), focus.end());
+        fp.probes.positions.clear();
+        fp.probes.positions.reserve(probe_array.world.size()
+                                    * static_cast<std::size_t>(D));
+        for (auto const& pw : probe_array.world) {
+            fp.probes.positions.insert(fp.probes.positions.end(),
+                                       pw.begin(), pw.end());
+        }
+
+        if (probe_array.clamped > 0) {
+            std::fprintf(stderr,
+                "warning: %zu/%zu probes clamped into the domain "
+                "(radius %.2f Å too large for the grid) — angular sampling "
+                "is no longer uniform\n",
+                probe_array.clamped, probe_array.size(),
+                static_cast<double>(probe_r));
+        }
+        if (probe_array.duplicates > 0) {
+            std::fprintf(stderr,
+                "warning: %zu/%zu probes share a cell with another probe "
+                "(radius %.2f Å small relative to dx %.2f Å) — the pattern "
+                "will look artificially isotropic\n",
+                probe_array.duplicates, probe_array.size(),
+                static_cast<double>(probe_r), static_cast<double>(a.dx));
+        }
+    } else {
+        auto power = compute_power_spectrum(series);
+        auto freqs = compute_frequency_axis(series.size(), dt);
+        auto bins  = spectral_fingerprint_logbins(power, freqs, nbands,
+                                                  f_min, f_max);
+        fp.spectral       = bins;
+        fp.spectral_freqs = band_freqs;
+        fp.probes.n_probes = 1;
+        fp.probes.n_bands  = static_cast<Index>(nbands);
     }
 
     fp.meta["wavelab_version"] = "0.0.1";
@@ -568,6 +814,12 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
     fp.meta["freq"]            = std::to_string(static_cast<double>(a.freq));
     fp.meta["steps"]           = std::to_string(a.steps);
     fp.meta["atoms"]           = std::to_string(scene.atoms.size());
+    fp.meta["probes"]          = std::to_string(a.probes_n);
+    fp.meta["bands_per_probe"] = std::to_string(nbands);
+    if (multi) {
+        fp.meta["probe_radius_A"] = std::to_string(static_cast<double>(probe_r));
+        fp.meta["probe_normalized"] = a.probe_normalize ? "1" : "0";
+    }
     fp.meta["mode"]            = (a.mode == Args::Mode::Pdb) ? "pdb"
                                : (a.mode == Args::Mode::Sdf) ? "sdf"
                                : "synthetic";
