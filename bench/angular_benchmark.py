@@ -319,7 +319,18 @@ def wavecli_args(cfg: RunConfig, apo: Path,
         # damping instead of ligand scattering.
         args += ["--grid-center", f"{cx:.3f},{cy:.3f},{cz:.3f}"]
     if cand is not None:
+        # --pose-mode center is DELIBERATE here, and is recorded in every
+        # fingerprint's meta. The actives come from three different PDB
+        # entries, so only saquinavir (1HXB_ROC) shares a frame with this
+        # receptor; measured displacement onto the pocket centre is 1.85 A
+        # for it but 23.8 A and 35.8 A for indinavir and XK263, which arrive
+        # in their own entries' frames. Honouring those coordinates would
+        # put them outside the pocket, so centering is the only option
+        # until the receptors are superposed. The cost is that no pose
+        # information survives for any candidate -- see
+        # bench/RESULTS_PHASE9_POSE.md.
         args += ["--add-sdf" if cand.is_sdf else "--add-pdb", str(cand.path),
+                 "--pose-mode", "center",
                  "--place-at", f"{cx:.3f},{cy:.3f},{cz:.3f}"]
         if not cand.is_sdf:
             args += ["--include-hetatm"]

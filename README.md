@@ -24,6 +24,7 @@ any AUC in this repo:
 - [`bench/RESULTS_PHASE8.md`](bench/RESULTS_PHASE8.md) — multi-target, real co-crystals
 - [`bench/RESULTS_PHASE9_ANGULAR.md`](bench/RESULTS_PHASE9_ANGULAR.md) — multi-probe angular fingerprints, and the size-matched control test
 - [`bench/RESULTS_PHASE9_DAMPING.md`](bench/RESULTS_PHASE9_DAMPING.md) — damped-wave stability: why a CFL check that ignores damping is not sufficient
+- [`bench/RESULTS_PHASE9_POSE.md`](bench/RESULTS_PHASE9_POSE.md) — pose handling: the four placement modes, and what centering costs
 
 Report any new feature's rank correlation with atom count alongside its
 AUC, and an exact p-value from `bench/permutation_test.py`; on current

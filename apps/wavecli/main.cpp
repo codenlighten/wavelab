@@ -32,6 +32,7 @@
 //   --add-sdf F   load additional ligand atoms from SDF and merge (§15)
 //   --add-pdb F   load additional atoms from PDB and merge
 //   --place-at X,Y,Z  center the added atoms at this world coord
+//   --keep-pose       add atoms at their own coords (preserve a docked pose)
 //                     (default: primary scene centroid)
 //   --include-hetatm  include HETATM records when parsing --pdb
 //   --no-hydrogens    drop explicit hydrogens from all inputs (puts SDF
@@ -57,6 +58,7 @@
 #include "molecule/field_builder.hpp"
 #include "molecule/parser_pdb.hpp"
 #include "molecule/parser_sdf.hpp"
+#include "molecule/pose.hpp"
 #include "molecule/scene.hpp"
 #include "molecule/slice.hpp"
 #include "molecule/synthetic.hpp"
@@ -120,6 +122,29 @@ struct Args {
     bool        place_at_set = false;
     Vec<3>      place_at{0.0_r, 0.0_r, 0.0_r};
     bool        include_hetatm = false;
+
+    // How added atoms are positioned (§15).
+    //
+    // They used to be ALWAYS recentred -- onto --place-at, or onto the
+    // receptor centroid when that was absent -- which silently discarded
+    // the input's own position. For a docked pose or a ligand extracted
+    // from its own co-crystal, that position IS the result: relocating it
+    // keeps only the internal conformation and throws away where the
+    // ligand actually sits, with nothing in the output to say so.
+    //
+    //   Keep   -- honour the file's coordinates (native or docked pose)
+    //   Center -- deliberately translate the centroid (cross-entry ligands
+    //             that share no frame with this receptor)
+    //
+    // A controlled perturbation may be applied on top of either, which is
+    // what makes pose-sensitivity experiments possible: same molecule,
+    // same receptor, only the spatial relationship changes.
+    PoseMode    pose_mode = PoseMode::Center;   // default: prior behaviour
+    bool        pose_mode_set = false;
+    Vec<3>      pose_translate{0.0_r, 0.0_r, 0.0_r};
+    bool        pose_translate_set = false;
+    Real        pose_rotate_deg = 0.0_r;
+    Vec<3>      pose_rotate_axis{0.0_r, 0.0_r, 1.0_r};
 
     // Drop explicit hydrogens at parse time.
     //
@@ -195,6 +220,14 @@ void print_usage() {
     std::puts("  --place-at X,Y,Z center added atoms at world coord");
     std::puts("  --include-hetatm include HETATM records when parsing --pdb");
     std::puts("  --no-hydrogens   drop explicit H atoms from every input.");
+    std::puts("  --pose-mode M    keep|center (default center). keep honours the");
+    std::puts("                   input's own coordinates -- use it for a native or");
+    std::puts("                   docked pose. center recentres the centroid, which");
+    std::puts("                   DISCARDS the pose; only for cross-entry ligands.");
+    std::puts("  --keep-pose      alias for --pose-mode keep.");
+    std::puts("  --pose-translate DX,DY,DZ  shift the added atoms (A) after placing.");
+    std::puts("  --pose-rotate    DEG[,AX,AY,AZ]  rotate them about their centroid");
+    std::puts("                   (default axis Z). For pose-sensitivity tests.");
     std::puts("                   PDB crystal ligands have no H; SDF conformers");
     std::puts("                   are ~half H. Use this to compare them fairly.");
     std::puts("  --region X,Y,Z,R world-coord center + half-width (Å) for");
@@ -301,6 +334,48 @@ std::optional<Args> parse_args(int argc, char** argv) {
         else if (s == "--add-pdb")   { a.add_pdb_path = need("--add-pdb"); }
         else if (s == "--include-hetatm") { a.include_hetatm = true; }
         else if (s == "--no-hydrogens")   { a.drop_hydrogens = true; }
+        else if (s == "--keep-pose")      { a.pose_mode = PoseMode::Keep;
+                                            a.pose_mode_set = true; }
+        else if (s == "--pose-mode") {
+            char const* v = need("--pose-mode");
+            std::string const m{v};
+            if (m == "keep")        a.pose_mode = PoseMode::Keep;
+            else if (m == "center") a.pose_mode = PoseMode::Center;
+            else {
+                std::fprintf(stderr,
+                    "--pose-mode expects keep|center (got %s)\n", v);
+                std::exit(2);
+            }
+            a.pose_mode_set = true;
+        }
+        else if (s == "--pose-translate") {
+            char const* v = need("--pose-translate");
+            double px, py, pz;
+            if (std::sscanf(v, "%lf,%lf,%lf", &px, &py, &pz) != 3) {
+                std::fprintf(stderr,
+                    "--pose-translate expects DX,DY,DZ (got %s)\n", v);
+                std::exit(2);
+            }
+            a.pose_translate = Vec<3>{static_cast<Real>(px),
+                                      static_cast<Real>(py),
+                                      static_cast<Real>(pz)};
+            a.pose_translate_set = true;
+        }
+        else if (s == "--pose-rotate") {
+            char const* v = need("--pose-rotate");
+            double deg, ax = 0.0, ay = 0.0, az = 1.0;
+            int const got = std::sscanf(v, "%lf,%lf,%lf,%lf",
+                                        &deg, &ax, &ay, &az);
+            if (got != 1 && got != 4) {
+                std::fprintf(stderr,
+                    "--pose-rotate expects DEG or DEG,AX,AY,AZ (got %s)\n", v);
+                std::exit(2);
+            }
+            a.pose_rotate_deg  = static_cast<Real>(deg);
+            a.pose_rotate_axis = Vec<3>{static_cast<Real>(ax),
+                                        static_cast<Real>(ay),
+                                        static_cast<Real>(az)};
+        }
         else if (s == "--place-at")  {
             char const* v = need("--place-at");
             // Parse as double and narrow: see --grid-center above.
@@ -376,7 +451,15 @@ MolecularScene<2> build_synthetic_2d(Args const& a) {
 
 // --- 3D scene loading: --pdb / --sdf primary + optional --add-sdf/--add-pdb ---
 
-MolecularScene<3> build_scene_3d(Args const& a) {
+// Scene plus the provenance a result file should carry about how it was
+// assembled -- currently how far the added atoms were moved, which is the
+// difference between honouring a docked pose and silently replacing it.
+struct SceneBuild3d {
+    MolecularScene<3> scene;
+    Real              pose_shift_A = Real{0};
+};
+
+SceneBuild3d build_scene_3d(Args const& a) {
     MolecularScene<3> scene3d;
     if (a.mode == Args::Mode::Pdb) {
         PdbParseOptions opts;
@@ -398,42 +481,75 @@ MolecularScene<3> build_scene_3d(Args const& a) {
         scene3d = std::move(r3.scene);
     }
 
-    // Append translated secondary atom set(s) (§15).
-    auto append_translated = [&](MolecularScene<3>& extra) {
-        if (extra.atoms.empty()) return;
-        Vec<3> ec{0, 0, 0};
-        for (auto const& at : extra.atoms)
-            for (std::size_t d = 0; d < 3; ++d) ec[d] += at.pos[d];
-        Real const inv = Real{1} / static_cast<Real>(extra.atoms.size());
-        for (std::size_t d = 0; d < 3; ++d) ec[d] *= inv;
+    // Contradictory placement instructions: --place-at names a point to
+    // move the atoms to, --pose-mode keep says not to move them. Refusing
+    // is better than silently honouring one. --place-at also acts as the
+    // focus fallback, so the message points at --region for that job.
+    if (a.pose_mode == PoseMode::Keep && a.place_at_set) {
+        std::fprintf(stderr,
+            "--pose-mode keep conflicts with --place-at: one says keep the "
+            "input's coordinates, the other says move them. Drop --place-at, "
+            "and use --region X,Y,Z,R to set the focus point.\n");
+        std::exit(2);
+    }
 
-        Vec<3> target = a.place_at;
-        if (!a.place_at_set) {
-            Vec<3> pc{0, 0, 0};
-            for (auto const& at : scene3d.atoms)
-                for (std::size_t d = 0; d < 3; ++d) pc[d] += at.pos[d];
-            Real const pinv = scene3d.atoms.empty()
-                ? Real{0}
-                : Real{1} / static_cast<Real>(scene3d.atoms.size());
-            for (std::size_t d = 0; d < 3; ++d) target[d] = pc[d] * pinv;
+    // Append secondary atom set(s) (§15), recording how far they moved.
+    //
+    // Relocation used to be unconditional and silent: with --place-at the
+    // atoms went there, and WITHOUT it they went to the receptor centroid,
+    // which for a protein is buried in the core rather than in any pocket.
+    // Either way the input's own coordinates were discarded, so a docked
+    // pose or a ligand taken from its own co-crystal contributed only its
+    // internal conformation -- the pose itself was thrown away with no
+    // indication. --keep-pose preserves it, and every relocation now
+    // reports its displacement.
+    Real pose_shift_A = Real{0};
+    auto append_extra = [&](MolecularScene<3>& extra) {
+        if (extra.atoms.empty()) return;
+
+        PoseSpec spec;
+        spec.mode          = a.pose_mode;
+        spec.target_set    = a.place_at_set;
+        spec.target        = a.place_at;
+        spec.rotate_deg    = a.pose_rotate_deg;
+        spec.rotate_axis   = a.pose_rotate_axis;
+        spec.translate_set = a.pose_translate_set;
+        spec.translate     = a.pose_translate;
+
+        Vec<3> const fallback = scene3d.atoms.empty()
+            ? atoms_centroid<3>(extra.atoms)
+            : atoms_centroid<3>(scene3d.atoms);
+
+        PoseResult const r = position_atoms(extra.atoms, spec, fallback);
+        pose_shift_A = r.shift_A;
+
+        // 1 A is well past rounding: a real pose is being replaced.
+        if (r.shift_A > Real{1}) {
+            std::fprintf(stderr,
+                "warning: added atoms moved %.2f A onto %s -- any docked or "
+                "crystallographic pose in the input is discarded, only its "
+                "internal conformation is kept. Use --pose-mode keep to "
+                "honour the file's own coordinates.\n",
+                static_cast<double>(r.shift_A),
+                r.target_was_centroid
+                    ? "the receptor centroid (no --place-at given)"
+                    : "--place-at");
         }
-        Vec<3> shift{target[0] - ec[0], target[1] - ec[1], target[2] - ec[2]};
-        for (auto& at : extra.atoms)
-            for (std::size_t d = 0; d < 3; ++d) at.pos[d] += shift[d];
+
         scene3d.atoms.insert(scene3d.atoms.end(),
                              extra.atoms.begin(), extra.atoms.end());
     };
     if (!a.add_sdf_path.empty()) {
         auto r = parse_sdf_file(a.add_sdf_path);
         if (a.drop_hydrogens) drop_hydrogens<3>(r.scene);
-        append_translated(r.scene);
+        append_extra(r.scene);
     }
     if (!a.add_pdb_path.empty()) {
         PdbParseOptions opts;
         opts.include_hetatm = a.include_hetatm;
         auto r = parse_pdb_file(a.add_pdb_path, opts);
         if (a.drop_hydrogens) drop_hydrogens<3>(r.scene);
-        append_translated(r.scene);
+        append_extra(r.scene);
     }
 
     // Re-derive box around all atoms with a 5Å pad.
@@ -452,7 +568,7 @@ MolecularScene<3> build_scene_3d(Args const& a) {
             scene3d.box_max[d] = mx[d] + pad;
         }
     }
-    return scene3d;
+    return SceneBuild3d{std::move(scene3d), pose_shift_A};
 }
 
 // --- D-specific helpers ---------------------------------------------------
@@ -551,7 +667,8 @@ Vec<D> resolve_focus_center(Args const& a, MolecularScene<D> const& scene) {
 // --- Pipeline body, templated on D ---------------------------------------
 
 template <int D>
-int run_pipeline(Args const& a, MolecularScene<D> scene) {
+int run_pipeline(Args const& a, MolecularScene<D> scene,
+                 Real pose_shift_A = Real{0}) {
     if (scene.atoms.empty()) {
         std::fprintf(stderr, "scene has no atoms\n");
         return 2;
@@ -841,6 +958,18 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
     fp.meta["steps"]           = std::to_string(a.steps);
     fp.meta["atoms"]           = std::to_string(scene.atoms.size());
     fp.meta["no_hydrogens"]    = a.drop_hydrogens ? "1" : "0";
+    // Record how the added atoms were positioned, so a result file always
+    // says whether its pose was honoured or replaced.
+    fp.meta["pose_mode"]        = pose_mode_name(a.pose_mode);
+    fp.meta["pose_shift_A"]     = std::to_string(
+                                      static_cast<double>(pose_shift_A));
+    fp.meta["pose_rotate_deg"]  = std::to_string(
+                                      static_cast<double>(a.pose_rotate_deg));
+    fp.meta["pose_translate_A"] = a.pose_translate_set
+        ? (std::to_string(static_cast<double>(a.pose_translate[0])) + "," +
+           std::to_string(static_cast<double>(a.pose_translate[1])) + "," +
+           std::to_string(static_cast<double>(a.pose_translate[2])))
+        : std::string{"0,0,0"};
     fp.meta["probes"]          = std::to_string(a.probes_n);
     fp.meta["bands_per_probe"] = std::to_string(nbands);
     if (multi) {
@@ -899,7 +1028,9 @@ int main(int argc, char** argv) {
         return run_pipeline<2>(a, build_synthetic_2d(a));
     }
 
-    auto scene3d = build_scene_3d(a);
+    auto built = build_scene_3d(a);
+    auto scene3d = std::move(built.scene);
+    Real const pose_shift_A = built.pose_shift_A;
     if (scene3d.atoms.empty()) {
         std::fprintf(stderr, "scene has no atoms after loading\n");
         return 2;
@@ -911,5 +1042,5 @@ int main(int argc, char** argv) {
             : 0.5_r * (scene3d.box_min[2] + scene3d.box_max[2]);
         return run_pipeline<2>(a, slice_scene_xy_centered(scene3d, z_mid, a.slice_t));
     }
-    return run_pipeline<3>(a, std::move(scene3d));
+    return run_pipeline<3>(a, std::move(scene3d), pose_shift_A);
 }
