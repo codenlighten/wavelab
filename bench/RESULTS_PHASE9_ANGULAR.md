@@ -256,6 +256,16 @@ indistinguishable from chance.
 
 ### 1HXB — unmatched decoys (the historical setup)
 
+> **Superseded in Phase 9.7.** This table was produced *before*
+> `--no-hydrogens` existed, while the size-matched table below was
+> produced after it. The two therefore differed in hydrogen handling as
+> well as in size matching, which confounds exactly the comparison the
+> section is making. Phase 9.7 re-ran both under identical settings; the
+> corrected table is there. The conclusions are unchanged — the
+> significant features are still only the size-correlated ones, and the
+> control is still significant — but read the Phase 9.7 table, not this
+> one.
+
 | metric | AUC | p_exact | |
 | --- | ---: | ---: | --- |
 | cos_v1 | 0.600 | 0.393 | |
@@ -380,9 +390,18 @@ this is accumulated reduction error, not last-bit rounding.
 ## The diagnosis was backwards
 
 It is not a race, and the parallel results are not the corrupted ones. A
-double-precision reference build (`-DWAVELAB_DOUBLE_PRECISION=ON`) is
-**perfectly thread-stable** — every scalar agrees to 0.000e+00 between 1
-and 12 threads. Measuring each float thread count against that reference:
+double-precision reference build (`-DWAVELAB_DOUBLE_PRECISION=ON`) agrees
+to every printed digit between 1 and 12 threads.
+
+> **Corrected in Phase 9.7.** This section originally called the double
+> build "perfectly thread-stable — every scalar agrees to 0.000e+00".
+> That was read off wavecli's JSON, which carries ~9 significant digits.
+> Unit tests that compare in-memory values show the double build still
+> drifts by ~5e-12 relative, because when `Real` is already `double`
+> there is no headroom left for a wider accumulator. Thread-stable to
+> printed precision, not bit-exact.
+
+Measuring each float thread count against that reference:
 
 | scalar | err at T=1 | best T | err at best T |
 | --- | ---: | --- | ---: |
@@ -435,15 +454,9 @@ Both builds now compile clean under `-Werror` and pass: 88/88 float,
 87/87 double (the difference is `wavelab_python_smoke`, which only the
 float build was configured with, not a precision effect).
 
-## Recommended, not done here
+## Fixed in Phase 9.7
 
-Accumulate the `score/` reductions in `double` even in the float build —
-`Real total` → `double total` in `energy.hpp`, `entropy.hpp`,
-`similarity.hpp`. The fields stay float, so memory and cache behaviour are
-unchanged, and the evidence above says the result would be both more
-accurate and reproducible at output precision. It is not done here because
-it shifts every published scalar at the ~1e-4 level, which means
-regenerating the results tables — a deliberate choice, not a drive-by.
+The reductions now accumulate in `Accum` (always `double`). See below.
 
 ## Reproduce
 
@@ -458,3 +471,118 @@ for T in 1 2 4 8 12; do
     -o /tmp/t$T.json
 done
 ```
+
+---
+
+# Phase 9.7 — double accumulators, and a clean re-run
+
+Implements the Phase 9.6 recommendation and corrects two errors it exposed
+in what was written above.
+
+## The change
+
+`Accum` (in `core/types.hpp`) is now the type of every whole-field
+reduction in `score/` — 13 sites across `energy.hpp`, `entropy.hpp` and
+`similarity.hpp`. It is **always `double`**, even when `Real` is `float`.
+The fields themselves stay `Real`, so memory traffic and cache behaviour
+do not change; only the running total is widened.
+
+Result, on the Phase 9.6 scene:
+
+| scalar | drift before | drift after |
+| --- | ---: | ---: |
+| `focus_score` | 9.29e-04 | **0** |
+| `total_energy` | 8.74e-04 | **0** |
+| `entropy` | 1.25e-04 | **0** |
+| `regional_energy` | 8.96e-07 | **0** |
+
+Every scalar, and the whole 416-value spectral vector, is now
+byte-identical across 1–12 threads in the default build. Accuracy against
+the double-precision reference improved too: `entropy` 14× closer,
+`focus_score` 14× closer, `total_energy` 2× closer. `regional_energy` is
+unchanged at ~3.3e-04 from the reference — its error is float
+representation of the field, which no accumulator can fix.
+
+## Correction 1: the predicted table churn did not happen
+
+Phase 9.6 declined to make this change because it "shifts every published
+scalar at the ~1e-4 level, which means regenerating the results tables".
+Re-running the size-matched benchmark under identical settings with only
+`Accum` changed:
+
+* largest relative change in **any** per-candidate feature: **3.19e-07**
+* AUCs changed on any target: **none**
+* p-values changed: **none**
+
+The ~1e-4 figure applied to `total_energy`, `entropy` and `focus_score` —
+whole-field sums that the benchmark does not use for discrimination. The
+features it does use come from 26 probe time series and a 7 Å regional
+box, which are far too small to accumulate that error. The caution was
+mis-aimed; the tables stand unchanged.
+
+## Correction 2: the unmatched table was hydrogen-biased
+
+More serious, and a flaw in Phase 9.5 rather than in the engine. Its
+"unmatched decoys" table came from a run made *before* `--no-hydrogens`
+existed; the size-matched table came from a run made after. So that
+comparison differed in hydrogen handling as well as in size matching —
+the exact confound Phase 9.5 was written to remove.
+
+Both re-run under identical settings (`--no-hydrogens`, 112³, 1200 steps,
+26 probes), 1HXB:
+
+| metric | unmatched AUC | p | matched AUC | p |
+| --- | ---: | ---: | ---: | ---: |
+| cos_v1 | 0.467 | 0.607 | 0.524 | 0.500 |
+| cos_v2 | 0.667 | 0.286 | 0.762 | 0.133 |
+| regional R_E | 1.000 | **0.018** | 0.810 | 0.092 |
+| angular_anisotropy | 0.600 | 0.786 | 0.571 | 0.833 |
+| angular_entropy_norm | 0.600 | 0.786 | 0.667 | 0.517 |
+| spectral_centroid_spread | 1.000 | **0.036** | 0.810 | 0.183 |
+| **lig_atoms (CONTROL)** | **1.000** | **0.036** | 0.857 | 0.108 |
+
+**The conclusion is unchanged and now rests on a clean comparison.** On
+unmatched decoys the only significant features are the two size-correlated
+ones, and ligand atom count is itself significant. Size-match the decoys
+and nothing is significant, including the control. Removing the hydrogen
+bias moved three non-significant features (`cos_v1` 0.600 → 0.467,
+`angular_anisotropy` 0.533 → 0.600, `angular_entropy_norm` 0.667 → 0.600)
+and left every significant result where it was.
+
+## Correction 3: the double build is not bit-exact
+
+Phase 9.6 called the double-precision build "perfectly thread-stable —
+every scalar agrees to 0.000e+00". That was read off wavecli's JSON, which
+prints ~9 significant digits. Comparing in-memory values in unit tests
+shows it still drifts by ~5e-12 relative: when `Real` is already `double`,
+`Accum` cannot be wider, so summation order still perturbs the last bits.
+Thread-stable to printed precision, not bit-exact. The default float build
+*is* bit-exact, because there the accumulator has ~29 bits of headroom
+over the result.
+
+## Regression tests
+
+`tests/unit/test_reduction_determinism.cpp`: five reductions, each run at
+1/2/3/5/8 threads, asserting agreement — bit-exact where `Accum` is wider
+than `Real`, within 1e-9 where it is not.
+
+Two notes on building a test that can actually fail, since the first two
+attempts could not:
+
+* **A pseudo-random field does not work.** Values spread over 1e-6..1e1
+  are lost whatever the grouping, so order stops mattering; that version
+  passed with the bug deliberately reintroduced. The tests now use the
+  textbook worst case — one huge value among a sea of equal small ones —
+  where a serial loop discards every small term and a parallel one does
+  not.
+* **Derived quantities need the derived value to be adversarial.** Filling
+  the input field that way leaves `total_energy_3d` summing ~0 everywhere
+  but one cell, and sends `shape_complementarity`'s leading term to ~3e17
+  where the rest vanish regardless. Both passed with the bug present until
+  the fields were reshaped so the per-cell quantity carried the structure.
+
+Each test was verified to **fail** against a build with `Accum = Real`
+(and `-DWAVELAB_WERROR=OFF`, since the narrowed accumulator trips
+`-Werror=double-promotion`) and to pass with the fix, in both precisions.
+
+Suite: 94/94 float, 93/93 double, all passing.

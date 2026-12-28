@@ -27,6 +27,22 @@ using Real = float;
 
 using Index = std::int64_t;
 
+// Accumulator for whole-field reductions (energy sums, entropy, dot
+// products). Always double, even when Real is float.
+//
+// A 112^3 grid is 1.4M cells. Summing that many floats loses precision
+// badly, and the loss depends on the summation order, so an OpenMP
+// reduction gives a slightly different answer per thread count. Measured
+// on one fixed scene (see bench/RESULTS_PHASE9_ANGULAR.md, Phase 9.6):
+// total_energy varied by 8.7e-04 relative across 1-12 threads, with the
+// SERIAL result the least accurate of all -- a parallel reduction forms a
+// tree of partial sums and is numerically better than a flat loop.
+//
+// Widening just the accumulator fixes both problems at no real cost: the
+// fields stay Real, so memory traffic and cache behaviour are unchanged,
+// and only the running total lives in a register as double.
+using Accum = double;
+
 template <int D>
 using Vec = std::array<Real, static_cast<std::size_t>(D)>;
 

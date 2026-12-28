@@ -18,6 +18,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_fingerprint.cpp
     unit/test_probe_array.cpp
     unit/test_anisotropic_grid.cpp
+    unit/test_reduction_determinism.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp
