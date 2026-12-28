@@ -16,6 +16,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_entropy.cpp
     unit/test_spectral.cpp
     unit/test_fingerprint.cpp
+    unit/test_anisotropic_grid.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp

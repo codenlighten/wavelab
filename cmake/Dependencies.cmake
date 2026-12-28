@@ -56,7 +56,11 @@ FetchContent_Declare(pocketfft
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(pocketfft)
 add_library(pocketfft INTERFACE)
-target_include_directories(pocketfft INTERFACE ${pocketfft_SOURCE_DIR})
+# SYSTEM: pocketfft_hdronly.h trips -Wshadow (lambda params shadowing the
+# enclosing function's `nthreads`), which is fatal under WAVELAB_WERROR.
+# Third-party headers are not ours to fix, so suppress their diagnostics
+# rather than weakening -Werror for our own code.
+target_include_directories(pocketfft SYSTEM INTERFACE ${pocketfft_SOURCE_DIR})
 
 # ------------------------------------------------------------------
 # raylib + Dear ImGui + rlImGui (GUI stack — optional)
