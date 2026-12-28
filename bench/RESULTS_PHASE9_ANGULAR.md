@@ -191,3 +191,158 @@ geometry.
 * Numbers produced with the CPU 3D backend before the anisotropic-spacing
   stencil fix landed; `dx` is uniform throughout, where that fix is
   mathematically a no-op (verified by a cubic-grid regression test).
+
+---
+
+# Phase 9.5 — the size-matched control test
+
+**Headline: on an unmatched decoy set the only features that reach
+statistical significance are the size-correlated ones — and ligand size
+itself is significant. On a size-matched set nothing reaches significance,
+including size. There is no demonstrated discrimination beyond molecular
+size. The design is also only powered to detect near-perfect separation,
+which is its own finding.**
+
+This is the WL-012 experiment ("compare wave descriptors against atom
+count") run directly, after Phase 8.3b found ρ(R_E, size) = +0.976.
+
+## Two methodology bugs fixed first
+
+### Hydrogens were only on one side
+
+Ligands extracted from PDB co-crystals carry **no hydrogens**. PubChem 3D
+conformers are **45–50% hydrogen by atom count**:
+
+| ligand | source | total atoms | heavy | H |
+| --- | --- | ---: | ---: | ---: |
+| benzene | SDF decoy | 12 | 6 | 6 |
+| glucose | SDF decoy | 24 | 12 | 12 |
+| caffeine | SDF decoy | 24 | 14 | 10 |
+| saquinavir | PDB active | 49 | 49 | 0 |
+| benzamidine | PDB active | 9 | 9 | 0 |
+
+The medium is built by splatting atom density, so every active-vs-decoy
+comparison in Phases 7–9 gave decoys substantially more splatted material
+per heavy atom. `--no-hydrogens` drops Z == 1 at parse time, before
+centroid math, so `--place-at` centers the heavy-atom centroid.
+
+### The decoy set could not be size-matched at all
+
+The in-repo decoys span 6–14 heavy atoms; the actives span 9–49. For HIV-1
+protease (45–49) the nearest available decoy was ~30 atoms away.
+`bench/fetch_decoys.py` builds a 35-compound pool (7–49 heavy) from PubChem
+with unrelated primary targets, and the matcher counts atoms from the
+downloaded files rather than trusting any expected value.
+
+| target | active (heavy) | matched decoys (heavy) | mean size gap |
+| --- | --- | --- | ---: |
+| 3PTB | benzamidine (9) | benzamide (9), benzoic acid (9), nicotinamide (9) | **0.00** |
+| 1STP | biotin (16) | ibuprofen (15), naproxen (17), tryptophan (15) | 0.33 |
+| 1HXB | saquinavir (49), indinavir (45), XK263 (46) | itraconazole (49), stachyose (45), acarbose (44), cefoperazone (44), novobiocin (44), reserpine (44), diosmin (43) | 1.95 |
+
+3PTB is the sharpest control available: **benzamide is benzamidine's
+scaffold with the charged amidine replaced by a neutral amide** — same
+ring, same atom count, no Asp189 salt bridge.
+
+## Exact permutation test
+
+With 3 actives and 7 decoys, AUC moves in steps of 1/21 and an AUC alone
+means little. `bench/permutation_test.py` enumerates all C(10,3) = 120
+label assignments and reports an exact p-value. Direction-fitted features
+use max(AUC, 1−AUC) for both the observed value and the null, so fitting
+the direction inflates neither preferentially. **Ligand heavy-atom count
+is carried as a control metric**: on a properly matched set it should be
+indistinguishable from chance.
+
+### 1HXB — unmatched decoys (the historical setup)
+
+| metric | AUC | p_exact | |
+| --- | ---: | ---: | --- |
+| cos_v1 | 0.600 | 0.393 | |
+| cos_v2 | 0.667 | 0.286 | |
+| regional R_E | 1.000 | **0.018** | significant |
+| angular_anisotropy | 0.533 | 1.000 | |
+| angular_entropy_norm | 0.667 | 0.571 | |
+| spectral_centroid_spread | 1.000 | **0.036** | significant |
+| **lig_atoms (CONTROL)** | **1.000** | **0.036** | **significant** |
+
+Exactly two features clear α = 0.05 — and **ligand atom count clears it
+too**. The features that "work" are the features that track the control.
+
+### 1HXB — size-matched decoys
+
+| metric | AUC | p_exact | |
+| --- | ---: | ---: | --- |
+| cos_v1 | 0.524 | 0.500 | |
+| cos_v2 | 0.762 | 0.133 | |
+| regional R_E | 0.810 | 0.092 | |
+| angular_anisotropy | 0.571 | 0.833 | |
+| angular_entropy_norm | 0.667 | 0.517 | |
+| spectral_centroid_spread | 0.810 | 0.183 | |
+| **lig_atoms (CONTROL)** | 0.857 | 0.108 | |
+
+Nothing is significant. Significance was *attainable* — the smallest
+reachable p on this design is 0.0083 — so this is a real negative, not a
+test that could never have fired.
+
+Rank correlation with ligand size collapsed as intended:
+
+| metric | ρ unmatched | ρ matched |
+| --- | ---: | ---: |
+| regional R_E | +0.976 | **+0.091** |
+| cos_v2 | +0.714 | +0.055 |
+| spectral_centroid_spread | −0.905 | −0.103 |
+
+## Reading it honestly
+
+1. **The prior "AUC 1.000" results are explained by size.** On the
+   unmatched set, size itself separates actives from decoys significantly,
+   and the only significant features are the size-correlated ones. Remove
+   the size difference and R_E drops 1.000 → 0.810 and stops being
+   significant.
+
+2. **No signal beyond size has been demonstrated.** R_E at p = 0.092 and
+   cos_v2 at p = 0.133 are suggestive, not significant. Both could still
+   be residual size: matching left the actives slightly larger (46.7 vs
+   44.7 mean heavy atoms) and the control still sits at AUC 0.857,
+   p = 0.108. Until the control is flat, nothing above it can be
+   attributed to chemistry.
+
+3. **This design can only detect a near-perfect separator — that is the
+   binding limitation.** With 3 actives, p ≤ 0.05 requires AUC ≳ 0.95. A
+   genuine moderate effect (AUC 0.7–0.8) is *undetectable here no matter
+   how many decoys are added*. The constraint is the number of actives,
+   i.e. co-crystal structures per target, not decoys or compute. 3PTB and
+   1STP have one active each, where the smallest attainable p is 0.25 —
+   those targets cannot produce evidence at all in this framework.
+
+## What would actually move this
+
+* **More actives per target.** 8–10 known inhibitors with distinct
+  scaffolds per target would bring the detectable effect size down to
+  something a real descriptor might plausibly achieve. This is a
+  data-acquisition task (PDBbind / BindingDB / ChEMBL), not an engine task,
+  and it gates every discrimination claim wavelab can make.
+* **Confirmed inactives, not assumed ones.** These decoys are "not known
+  inhibitors of this target", which is weaker than experimentally
+  confirmed inactive. LIT-PCBA or DUD-E property-matched sets would fix
+  both this and the matching tolerance.
+* **Real partial charges.** Still the untested chemistry lever. Note the
+  engine barely separates benzamide from benzoic acid (cos_v1 0.906903 vs
+  0.906899, a 4e-6 difference) — an N→O swap with identical geometry. With
+  per-element pseudo-charges that is close to the expected behaviour, and
+  it is exactly the kind of distinction binding specificity depends on.
+
+## Reproduce
+
+```sh
+python3 bench/fetch_decoys.py --out data/ligands/pool
+python3 bench/angular_benchmark.py --root . \
+  --nx 112 --ny 112 --nz 112 --dx 0.85 --steps 1200 --probes 26 \
+  --match-size --match-tol 3 --match-per-active 3 \
+  --json-out /tmp/matched.json
+python3 bench/permutation_test.py /tmp/matched.json --target 1HXB
+```
+
+`--keep-hydrogens` reproduces the hydrogen-biased comparison;
+omit `--match-size` for the unmatched decoy set.

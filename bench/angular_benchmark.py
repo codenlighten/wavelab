@@ -133,6 +133,140 @@ def build_targets(root: Path) -> List[Target]:
     ]
 
 
+
+# ---------------------------------------------------------------------------
+# Heavy-atom counting and size-matched decoy selection
+# ---------------------------------------------------------------------------
+#
+# Phase 8.3b showed every discriminating feature was rank-correlated with
+# ligand size (R_E: rho = +0.976 on 1HXB). The decisive test is to remove
+# the size difference: pick decoys whose heavy-atom count matches each
+# active. If a feature still separates them, it is reading chemistry. If it
+# collapses to ~0.5, it was reading size all along.
+#
+# Counting must agree with what the engine actually splats, so PDB counting
+# applies the same alt-loc filter the parser does and both paths ignore H
+# (the benchmark runs wavecli with --no-hydrogens).
+
+def count_heavy_atoms_sdf(path: Path) -> int:
+    lines = path.read_text(errors="replace").splitlines()
+    if len(lines) < 4:
+        return 0
+    try:
+        n_atoms = int(lines[3][0:3])
+    except ValueError:
+        return 0
+    heavy = 0
+    for i in range(n_atoms):
+        row = lines[4 + i]
+        if len(row) < 34:
+            continue
+        if row[31:34].strip().upper() != "H":
+            heavy += 1
+    return heavy
+
+
+def count_heavy_atoms_pdb(path: Path) -> int:
+    """Heavy atoms, keeping only the primary alt-loc (blank or 'A')."""
+    heavy = 0
+    for line in path.read_text(errors="replace").splitlines():
+        if not line.startswith(("ATOM", "HETATM")):
+            continue
+        altloc = line[16:17] if len(line) > 16 else " "
+        if altloc not in (" ", "A"):
+            continue
+        elem = line[76:78].strip().upper() if len(line) >= 78 else ""
+        if not elem:
+            name = line[12:16].strip()
+            elem = "".join(ch for ch in name if ch.isalpha())[:1].upper()
+        if elem != "H":
+            heavy += 1
+    return heavy
+
+
+def count_heavy_atoms(path: Path) -> int:
+    if path.suffix.lower() == ".sdf":
+        return count_heavy_atoms_sdf(path)
+    return count_heavy_atoms_pdb(path)
+
+
+def load_pool(dirs: List[Path]) -> List[Candidate]:
+    """Every ligand file under the given directories, as decoy candidates."""
+    out: List[Candidate] = []
+    seen = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for f in sorted(d.iterdir()):
+            if f.suffix.lower() not in (".sdf", ".pdb"):
+                continue
+            if f.stem in seen:
+                continue
+            seen.add(f.stem)
+            out.append(Candidate(f.stem, "decoy", f, f.suffix.lower() == ".sdf"))
+    return out
+
+
+def select_matched_decoys(actives: List[Candidate], pool: List[Candidate],
+                          tol: int, per_active: int,
+                          exclude: Sequence[str] = ()) -> Tuple[List[Candidate], dict]:
+    """Pick decoys whose heavy-atom count is within `tol` of some active.
+
+    Greedy and deterministic: walk actives in order, and for each take the
+    `per_active` closest unused decoys inside the tolerance (ties broken by
+    name). Returns the selection plus a report of how well it matched.
+    """
+    a_sizes = {c.name: count_heavy_atoms(c.path) for c in actives}
+    p_sizes = {c.name: count_heavy_atoms(c.path) for c in pool}
+    banned = {e.lower() for e in exclude}
+
+    chosen: List[Candidate] = []
+    used: set = set()
+    detail = []
+    for a in actives:
+        target = a_sizes[a.name]
+        ranked = sorted(
+            (c for c in pool
+             if c.name not in used
+             and c.name.lower() not in banned
+             and abs(p_sizes[c.name] - target) <= tol),
+            key=lambda c: (abs(p_sizes[c.name] - target), c.name))
+        picked = ranked[:per_active]
+        for c in picked:
+            used.add(c.name)
+            chosen.append(c)
+        detail.append({
+            "active": a.name,
+            "active_heavy": target,
+            "picked": [(c.name, p_sizes[c.name]) for c in picked],
+            "shortfall": per_active - len(picked),
+        })
+
+    report = {
+        "active_sizes": a_sizes,
+        "decoy_sizes": {c.name: p_sizes[c.name] for c in chosen},
+        "detail": detail,
+        "tol": tol,
+    }
+    return chosen, report
+
+
+def describe_matching(report: dict) -> None:
+    a = list(report["active_sizes"].values())
+    d = list(report["decoy_sizes"].values())
+    print(f"  size matching (tolerance +/-{report['tol']} heavy atoms):")
+    for row in report["detail"]:
+        picks = ", ".join(f"{n}({s})" for n, s in row["picked"]) or "NONE"
+        warn = f"   !! {row['shortfall']} short" if row["shortfall"] else ""
+        print(f"    {row['active']} ({row['active_heavy']}) <- {picks}{warn}")
+    if a and d:
+        print(f"    actives heavy: n={len(a)} mean={statistics.fmean(a):.1f} "
+              f"range={min(a)}-{max(a)}")
+        print(f"    decoys  heavy: n={len(d)} mean={statistics.fmean(d):.1f} "
+              f"range={min(d)}-{max(d)}")
+        print(f"    mean size gap: {abs(statistics.fmean(a) - statistics.fmean(d)):.2f} atoms")
+
+
 # ---------------------------------------------------------------------------
 # wavecli driver
 # ---------------------------------------------------------------------------
@@ -152,6 +286,7 @@ class RunConfig:
     probe_radius: Optional[float]
     probe_normalize: bool
     grid_center: bool = True
+    no_hydrogens: bool = False
 
 
 def wavecli_args(cfg: RunConfig, apo: Path,
@@ -173,6 +308,10 @@ def wavecli_args(cfg: RunConfig, apo: Path,
         "--probes", str(cfg.probes),
         "-o", str(out_fp),
     ]
+    if cfg.no_hydrogens:
+        # PDB crystal ligands have no H; SDF conformers are ~half H.
+        # Without this the comparison is biased before it begins.
+        args += ["--no-hydrogens"]
     if cfg.grid_center:
         # Center the domain on the pocket. Without this the origin is the
         # protein bbox min, which routinely drops the pocket and its probe
@@ -474,6 +613,20 @@ def main() -> int:
     ap.add_argument("--probes", type=int, default=26)
     ap.add_argument("--probe-radius", type=float, default=None,
                     help="default: --region-half")
+    ap.add_argument("--match-size", action="store_true",
+                    help="replace the default decoy set with decoys matched "
+                         "to each active's heavy-atom count (the size-proxy "
+                         "control test)")
+    ap.add_argument("--match-tol", type=int, default=3,
+                    help="heavy-atom tolerance for --match-size (default 3)")
+    ap.add_argument("--match-per-active", type=int, default=3,
+                    help="decoys to select per active (default 3)")
+    ap.add_argument("--pool-dir", type=Path, default=None,
+                    help="decoy pool directory (default <root>/data/ligands/pool)")
+    ap.add_argument("--keep-hydrogens", action="store_true",
+                    help="do NOT strip explicit H (reproduces the biased "
+                         "comparison: PDB actives have no H, SDF decoys are "
+                         "~half H)")
     ap.add_argument("--no-grid-center", action="store_true",
                     help="use the legacy bbox-min origin (reproduces the "
                          "pre-fix geometry, pocket may land in the PML)")
@@ -495,12 +648,14 @@ def main() -> int:
                   beta_rho=args.beta_rho, beta_q=args.beta_q,
                   region_half=args.region_half)
     gc = not args.no_grid_center
+    noh = not args.keep_hydrogens
     cfg_v1 = RunConfig(probes=1, probe_radius=None,
-                       probe_normalize=False, grid_center=gc, **common)
+                       probe_normalize=False, grid_center=gc,
+                       no_hydrogens=noh, **common)
     cfg_v2 = RunConfig(probes=args.probes,
                        probe_radius=args.probe_radius or args.region_half,
                        probe_normalize=not args.no_normalize,
-                       grid_center=gc, **common)
+                       grid_center=gc, no_hydrogens=noh, **common)
 
     work: Path = args.work_dir
     work.mkdir(parents=True, exist_ok=True)
@@ -518,11 +673,37 @@ def main() -> int:
           f"normalize={cfg_v2.probe_normalize}")
     print(f"  poses: ALL candidates placed at the site centroid (no docking)")
     print(f"  grid centered on pocket: {gc}")
+    print(f"  hydrogens stripped: {noh}")
+    print(f"  size-matched decoys: {args.match_size}"
+          + (f" (tol +/-{args.match_tol}, {args.match_per_active}/active)"
+             if args.match_size else ""))
     print(f"  work: {work}")
+
+    pool_dir = args.pool_dir or (root / "data/ligands/pool")
+    match_reports = {}
+    if args.match_size:
+        pool = load_pool([pool_dir, root / "data/ligands/decoys"])
+        if not pool:
+            print(f"error: no decoy pool found under {pool_dir}\n"
+                  f"       run: python3 bench/fetch_decoys.py --out {pool_dir}",
+                  file=sys.stderr)
+            return 2
+        print(f"\n  decoy pool: {len(pool)} compounds from {pool_dir}")
+        for tgt in targets:
+            # Never let a target's own crystal ligands act as its decoys.
+            exclude = [c.name for c in tgt.actives]
+            matched, rep = select_matched_decoys(
+                tgt.actives, pool, args.match_tol, args.match_per_active,
+                exclude=exclude)
+            tgt.decoys = matched
+            match_reports[tgt.code] = rep
 
     out = []
     for t in targets:
         try:
+            if t.code in match_reports:
+                print(f"\n========== {t.code} size matching ==========")
+                describe_matching(match_reports[t.code])
             out.append(run_target(t, wavecli, work, cfg_v1, cfg_v2))
         except Exception as e:
             print(f"\nTARGET {t.code} FAILED: {e}", file=sys.stderr)

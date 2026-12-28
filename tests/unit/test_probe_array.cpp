@@ -3,6 +3,7 @@
 #include "core/field.hpp"
 #include "core/grid.hpp"
 #include "core/types.hpp"
+#include "molecule/scene.hpp"
 #include "score/probe_array.hpp"
 
 #include <cmath>
@@ -350,4 +351,54 @@ TEST_CASE("count_silent_probes: detects probes the wave never reached") {
     CHECK(count_silent_probes({1.0_r, 0.0_r, 3.0_r, 0.0_r}) == 2u);
     CHECK(count_silent_probes({0.0_r, 0.0_r}) == 2u);
     CHECK(count_silent_probes({}) == 0u);
+}
+
+// --- hydrogen filtering ---------------------------------------------------
+//
+// Crystal ligands (PDB) have no hydrogens; PubChem SDF conformers are
+// ~half hydrogen. Mixing them in one density medium silently biases
+// active-vs-decoy comparisons, so the filter has to be exact.
+
+TEST_CASE("drop_hydrogens: removes only Z==1 and preserves order") {
+    MolecularScene<3> s;
+    auto add = [&](int z, Real x) {
+        Atom<3> a{};
+        a.element = z;
+        a.pos = Vec<3>{x, 0.0_r, 0.0_r};
+        s.atoms.push_back(a);
+    };
+    add(6, 0.0_r);   // C
+    add(1, 1.0_r);   // H
+    add(8, 2.0_r);   // O
+    add(1, 3.0_r);   // H
+    add(1, 4.0_r);   // H
+    add(7, 5.0_r);   // N
+
+    CHECK(drop_hydrogens<3>(s) == 3u);
+    REQUIRE(s.atoms.size() == 3u);
+    CHECK(s.atoms[0].element == 6);
+    CHECK(s.atoms[1].element == 8);
+    CHECK(s.atoms[2].element == 7);
+    // Surviving atoms keep their coordinates (not just their count).
+    CHECK(static_cast<double>(s.atoms[1].pos[0]) == doctest::Approx(2.0));
+    CHECK(static_cast<double>(s.atoms[2].pos[0]) == doctest::Approx(5.0));
+}
+
+TEST_CASE("drop_hydrogens: no-op on a heavy-atom-only scene") {
+    MolecularScene<3> s;
+    for (int z : {6, 7, 8, 16}) {
+        Atom<3> a{}; a.element = z; s.atoms.push_back(a);
+    }
+    CHECK(drop_hydrogens<3>(s) == 0u);
+    CHECK(s.atoms.size() == 4u);
+}
+
+TEST_CASE("drop_hydrogens: all-hydrogen scene empties, empty stays empty") {
+    MolecularScene<3> s;
+    for (int i = 0; i < 4; ++i) { Atom<3> a{}; a.element = 1; s.atoms.push_back(a); }
+    CHECK(drop_hydrogens<3>(s) == 4u);
+    CHECK(s.atoms.empty());
+
+    MolecularScene<3> e;
+    CHECK(drop_hydrogens<3>(e) == 0u);
 }

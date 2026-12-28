@@ -34,6 +34,8 @@
 //   --place-at X,Y,Z  center the added atoms at this world coord
 //                     (default: primary scene centroid)
 //   --include-hetatm  include HETATM records when parsing --pdb
+//   --no-hydrogens    drop explicit hydrogens from all inputs (puts SDF
+//                     conformers on the heavy-atom footing of PDB ligands)
 //   --prototype <dir> compute binder_correlation against avg of .fp.json
 //                     fingerprints in this directory
 //   --csv <path>      append a CSV row of this fingerprint to <path>
@@ -68,6 +70,7 @@
 #include "source/gaussian_pulse.hpp"
 #include "source/harmonic.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -117,6 +120,16 @@ struct Args {
     bool        place_at_set = false;
     Vec<3>      place_at{0.0_r, 0.0_r, 0.0_r};
     bool        include_hetatm = false;
+
+    // Drop explicit hydrogens at parse time.
+    //
+    // Crystal ligands extracted from PDB co-crystals have NO hydrogens;
+    // PubChem SDF conformers are 45-50% hydrogen by atom count. Splatting
+    // both into the same density field compares a heavy-atom-only active
+    // against a hydrogen-bearing decoy, which biases every active-vs-decoy
+    // benchmark. --no-hydrogens puts both on the heavy-atom footing the
+    // crystal structures impose.
+    bool        drop_hydrogens = false;
 
     // §15 regional R_E (sum energy in a box around the ligand placement
     // instead of over the whole domain — discriminates ligand
@@ -181,6 +194,9 @@ void print_usage() {
     std::puts("  --add-pdb F      load + merge additional atoms from PDB");
     std::puts("  --place-at X,Y,Z center added atoms at world coord");
     std::puts("  --include-hetatm include HETATM records when parsing --pdb");
+    std::puts("  --no-hydrogens   drop explicit H atoms from every input.");
+    std::puts("                   PDB crystal ligands have no H; SDF conformers");
+    std::puts("                   are ~half H. Use this to compare them fairly.");
     std::puts("  --region X,Y,Z,R world-coord center + half-width (Å) for");
     std::puts("                   regional_energy (§15 regional R_E).");
     std::puts("                   Auto-derived from placement when --add-sdf is");
@@ -282,6 +298,7 @@ std::optional<Args> parse_args(int argc, char** argv) {
         else if (s == "--add-sdf")   { a.add_sdf_path = need("--add-sdf"); }
         else if (s == "--add-pdb")   { a.add_pdb_path = need("--add-pdb"); }
         else if (s == "--include-hetatm") { a.include_hetatm = true; }
+        else if (s == "--no-hydrogens")   { a.drop_hydrogens = true; }
         else if (s == "--place-at")  {
             char const* v = need("--place-at");
             Real x, y, z;
@@ -364,6 +381,7 @@ MolecularScene<3> build_scene_3d(Args const& a) {
             std::fprintf(stderr, "no atoms parsed from %s\n", a.subject.c_str());
             std::exit(2);
         }
+        if (a.drop_hydrogens) drop_hydrogens<3>(r3.scene);
         scene3d = std::move(r3.scene);
     } else if (a.mode == Args::Mode::Sdf) {
         auto r3 = parse_sdf_file(a.subject);
@@ -371,6 +389,7 @@ MolecularScene<3> build_scene_3d(Args const& a) {
             std::fprintf(stderr, "no atoms parsed from %s\n", a.subject.c_str());
             std::exit(2);
         }
+        if (a.drop_hydrogens) drop_hydrogens<3>(r3.scene);
         scene3d = std::move(r3.scene);
     }
 
@@ -401,12 +420,14 @@ MolecularScene<3> build_scene_3d(Args const& a) {
     };
     if (!a.add_sdf_path.empty()) {
         auto r = parse_sdf_file(a.add_sdf_path);
+        if (a.drop_hydrogens) drop_hydrogens<3>(r.scene);
         append_translated(r.scene);
     }
     if (!a.add_pdb_path.empty()) {
         PdbParseOptions opts;
         opts.include_hetatm = a.include_hetatm;
         auto r = parse_pdb_file(a.add_pdb_path, opts);
+        if (a.drop_hydrogens) drop_hydrogens<3>(r.scene);
         append_translated(r.scene);
     }
 
@@ -814,6 +835,7 @@ int run_pipeline(Args const& a, MolecularScene<D> scene) {
     fp.meta["freq"]            = std::to_string(static_cast<double>(a.freq));
     fp.meta["steps"]           = std::to_string(a.steps);
     fp.meta["atoms"]           = std::to_string(scene.atoms.size());
+    fp.meta["no_hydrogens"]    = a.drop_hydrogens ? "1" : "0";
     fp.meta["probes"]          = std::to_string(a.probes_n);
     fp.meta["bands_per_probe"] = std::to_string(nbands);
     if (multi) {

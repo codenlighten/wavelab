@@ -21,3 +21,7 @@ data/synthetic/*
 data/pdb/custom/
 # Keep small PubChem SDFs (a few KB each) tracked so a git pull restores
 # them — Vina decoy docking depends on them.
+
+# Python bytecode from the bench/ harnesses
+__pycache__/
+*.pyc

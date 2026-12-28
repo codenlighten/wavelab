@@ -22,10 +22,14 @@ any AUC in this repo:
 
 - [`bench/RESULTS.md`](bench/RESULTS.md) — ligand-family benchmarks
 - [`bench/RESULTS_PHASE8.md`](bench/RESULTS_PHASE8.md) — multi-target, real co-crystals
-- [`bench/RESULTS_PHASE9_ANGULAR.md`](bench/RESULTS_PHASE9_ANGULAR.md) — multi-probe angular fingerprints, and why more probes did not help
+- [`bench/RESULTS_PHASE9_ANGULAR.md`](bench/RESULTS_PHASE9_ANGULAR.md) — multi-probe angular fingerprints, and the size-matched control test
 
 Report any new feature's rank correlation with atom count alongside its
-AUC; on current evidence an AUC without that control cannot be read.
+AUC, and an exact p-value from `bench/permutation_test.py`; on current
+evidence an AUC without those cannot be read. Note that with 3 actives per
+target the benchmark can only detect a near-perfect separator — more
+co-crystal actives, not more decoys or compute, is what gates every
+discrimination claim here.
 
 The phased implementation plan lives at
 `~/.claude/plans/composed-snuggling-corbato.md`.
