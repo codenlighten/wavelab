@@ -56,6 +56,17 @@ public:
             throw std::invalid_argument(
                 "FdtdCpuOmp: dt violates CFL bound (Courant condition §3)");
         }
+        // Damping tightens the bound, so the undamped check above is not
+        // sufficient on its own: a PML-damped run can satisfy it and still
+        // diverge. See fdtd/stability.hpp for the derivation.
+        Real const amax = medium_.max_alpha();
+        if (amax > Real{0}
+            && !damped_cfl_satisfied<D>(grid_, cmax, amax, dt_)) {
+            throw std::invalid_argument(
+                "FdtdCpuOmp: dt satisfies the undamped CFL bound but "
+                "violates the damped one (alpha*dt too large); reduce dt, "
+                "or reduce PmlSpec::alpha_max_factor");
+        }
         install_default_boundary_();
     }
 
