@@ -268,12 +268,14 @@ std::optional<Args> parse_args(int argc, char** argv) {
         else if (s == "--slice-t")   { a.slice_t = static_cast<Real>(std::atof(need("--slice-t"))); }
         else if (s == "--grid-center") {
             char const* v = need("--grid-center");
-            Real x, y, z;
-            if (std::sscanf(v, "%g,%g,%g", &x, &y, &z) != 3) {
+            // Parse as double and narrow: "%g" writes a float, which is
+            // undefined behaviour when Real is double (WAVELAB_DOUBLE_PRECISION).
+            double px, py, pz;
+            if (std::sscanf(v, "%lf,%lf,%lf", &px, &py, &pz) != 3) {
                 std::fprintf(stderr, "--grid-center expects X,Y,Z (got %s)\n", v);
                 std::exit(2);
             }
-            a.grid_center = Vec<3>{x, y, z};
+            a.grid_center = Vec<3>{static_cast<Real>(px), static_cast<Real>(py), static_cast<Real>(pz)};
             a.grid_center_set = true;
         }
         else if (s == "--probes") {
@@ -301,33 +303,36 @@ std::optional<Args> parse_args(int argc, char** argv) {
         else if (s == "--no-hydrogens")   { a.drop_hydrogens = true; }
         else if (s == "--place-at")  {
             char const* v = need("--place-at");
-            Real x, y, z;
-            if (std::sscanf(v, "%g,%g,%g", &x, &y, &z) != 3) {
+            // Parse as double and narrow: see --grid-center above.
+            double px, py, pz;
+            if (std::sscanf(v, "%lf,%lf,%lf", &px, &py, &pz) != 3) {
                 std::fprintf(stderr, "--place-at expects X,Y,Z (got %s)\n", v);
                 std::exit(2);
             }
-            a.place_at = Vec<3>{x, y, z};
+            a.place_at = Vec<3>{static_cast<Real>(px), static_cast<Real>(py), static_cast<Real>(pz)};
             a.place_at_set = true;
         }
         else if (s == "--region")    {
             char const* v = need("--region");
-            Real x, y, z, r;
-            if (std::sscanf(v, "%g,%g,%g,%g", &x, &y, &z, &r) != 4) {
+            // Parse as double and narrow: see --grid-center above.
+            double px, py, pz, pr;
+            if (std::sscanf(v, "%lf,%lf,%lf,%lf", &px, &py, &pz, &pr) != 4) {
                 std::fprintf(stderr, "--region expects X,Y,Z,R (got %s)\n", v);
                 std::exit(2);
             }
-            a.region_center = Vec<3>{x, y, z};
-            a.region_half   = r;
+            a.region_center = Vec<3>{static_cast<Real>(px), static_cast<Real>(py), static_cast<Real>(pz)};
+            a.region_half   = static_cast<Real>(pr);
             a.region_set    = true;
         }
         else if (s == "--source-at") {
             char const* v = need("--source-at");
-            Real x, y, z;
-            if (std::sscanf(v, "%g,%g,%g", &x, &y, &z) != 3) {
+            // Parse as double and narrow: see --grid-center above.
+            double px, py, pz;
+            if (std::sscanf(v, "%lf,%lf,%lf", &px, &py, &pz) != 3) {
                 std::fprintf(stderr, "--source-at expects X,Y,Z (got %s)\n", v);
                 std::exit(2);
             }
-            a.source_at = Vec<3>{x, y, z};
+            a.source_at = Vec<3>{static_cast<Real>(px), static_cast<Real>(py), static_cast<Real>(pz)};
             a.source_at_set = true;
         }
         else { std::fprintf(stderr, "unknown arg: %.*s\n", static_cast<int>(s.size()), s.data()); std::exit(2); }

@@ -346,3 +346,115 @@ python3 bench/permutation_test.py /tmp/matched.json --target 1HXB
 
 `--keep-hydrogens` reproduces the hydrogen-biased comparison;
 omit `--match-size` for the unmatched decoy set.
+
+---
+
+# Phase 9.6 — thread determinism (review issue 3)
+
+**Verdict: the defect is real, the diagnosis was backwards, and it does not
+affect any conclusion in this document.**
+
+The review predicted that OpenMP reductions make entropy thread-dependent.
+Tested directly: one scene (1HXB apo + itraconazole, 112³, 1200 steps,
+26 probes) run at `OMP_NUM_THREADS` ∈ {1, 2, 3, 4, 6, 8, 12}.
+
+## It is real
+
+No two thread counts produce byte-identical output. Relative spread across
+thread counts, against float epsilon ≈ 1.2e-07:
+
+| scalar | max relative drift |
+| --- | ---: |
+| `focus_score` | 9.29e-04 |
+| `total_energy` | 8.74e-04 |
+| `entropy` | 1.25e-04 |
+| `regional_energy` | 8.96e-07 |
+| `angular_anisotropy` | **0** |
+| `angular_entropy`, `angular_entropy_norm` | **0** |
+| `spectral_centroid_spread` | **0** |
+| full 416-value spectral vector | **0** |
+
+All four nonzero entries are orders of magnitude above float epsilon, so
+this is accumulated reduction error, not last-bit rounding.
+
+## The diagnosis was backwards
+
+It is not a race, and the parallel results are not the corrupted ones. A
+double-precision reference build (`-DWAVELAB_DOUBLE_PRECISION=ON`) is
+**perfectly thread-stable** — every scalar agrees to 0.000e+00 between 1
+and 12 threads. Measuring each float thread count against that reference:
+
+| scalar | err at T=1 | best T | err at best T |
+| --- | ---: | --- | ---: |
+| `total_energy` | 6.22e-04 | T=2 | 6.31e-05 |
+| `focus_score` | 9.85e-04 | T=6 | 5.52e-05 |
+| `entropy` | 1.33e-04 | T=6 | 7.38e-06 |
+
+**Single-threaded is the least accurate configuration in every case**, by
+up to 10×. Serial summation accumulates error over 1.4M float additions;
+an OpenMP reduction forms a tree of partial sums, which is numerically
+*better*. So the "nondeterminism" is a set of answers that are all closer
+to the truth than the serial one.
+
+`regional_energy` behaves differently: every thread count sits at
+~3.32e-04 from the reference. That error is float-vs-double representation
+of a small-region sum, essentially independent of thread count — which is
+why its thread drift (8.96e-07) is three orders below its precision bias.
+
+## Why it changes nothing here
+
+Every feature used for discrimination is either bit-identical across
+thread counts (all angular features, the whole spectral vector, hence
+every cosine) or drifts far below the gaps it must resolve:
+
+| feature | thread drift | relative active/decoy gap | drift as fraction of gap |
+| --- | ---: | ---: | ---: |
+| `angular_anisotropy` | 0 | 2.50e-01 | 0 |
+| `angular_entropy_norm` | 0 | 4.53e-01 | 0 |
+| `regional_energy` | 8.96e-07 | 4.20e-02 | 2.1e-05 |
+
+The angular features are immune because `score/probe_array.hpp` is
+deliberately serial. The AUCs and p-values in Phase 9.5 are reproducible
+regardless of thread count.
+
+## Fix found along the way
+
+`-DWAVELAB_DOUBLE_PRECISION=ON` **did not compile at all**, so the option
+was unusable and untested:
+
+* `apps/wavecli/main.cpp` parsed coordinates with `sscanf("%g")` into
+  `Real*` at four sites. `%g` writes a `float`; when `Real` is `double`
+  that is undefined behaviour. Now parsed as `double` with `%lf` and
+  narrowed explicitly. Three sites predate this work; `--grid-center` was
+  added by it, copying the existing pattern.
+* `tests/unit/test_similarity.cpp` hardcoded `Field<float,2>` while
+  passing it to `Real`-typed functions. Now follows `Real`.
+  (`test_field.cpp` instantiates both precisions on purpose — left alone.)
+
+Both builds now compile clean under `-Werror` and pass: 88/88 float,
+87/87 double (the difference is `wavelab_python_smoke`, which only the
+float build was configured with, not a precision effect).
+
+## Recommended, not done here
+
+Accumulate the `score/` reductions in `double` even in the float build —
+`Real total` → `double total` in `energy.hpp`, `entropy.hpp`,
+`similarity.hpp`. The fields stay float, so memory and cache behaviour are
+unchanged, and the evidence above says the result would be both more
+accurate and reproducible at output precision. It is not done here because
+it shifts every published scalar at the ~1e-4 level, which means
+regenerating the results tables — a deliberate choice, not a drive-by.
+
+## Reproduce
+
+```sh
+C=18.257,-0.023,11.416
+for T in 1 2 4 8 12; do
+  OMP_NUM_THREADS=$T ./build/bin/wavecli --dim 3 \
+    --pdb data/pdb/apo/1HXB_apo.pdb --region $C,7.0 --grid-center $C \
+    --add-sdf data/ligands/pool/itraconazole.sdf --place-at $C \
+    --no-hydrogens --probes 26 --pulse --beta-rho 0.030 --beta-q 0.015 \
+    --nx 112 --ny 112 --nz 112 --dx 0.85 --freq 2.0 --steps 1200 \
+    -o /tmp/t$T.json
+done
+```
