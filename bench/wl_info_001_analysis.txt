@@ -1,0 +1,60 @@
+====================================================================================
+WL-INFO-001 -- Incremental Information at a Resolved Excitation
+====================================================================================
+runs: 260/260  complete=True  poses=130  permutations=20000
+validity: PASS (0 problem runs)
+
+--- Control headroom: classical descriptors vs RMSD (pooled) ---
+  clash            rho = +0.8464
+  contacts         rho = +0.8295
+  lj               rho = +0.7629
+  min_dist         rho = -0.8357
+  shape_comp       rho = -0.8184
+  coulomb_crude    rho = -0.1972
+  best single descriptor: clash, |rho| = 0.8464
+  six-descriptor model leaves 23.2% of RMSD rank variance
+
+--- N06 (n=130), pooled, all six controls regressed out ---
+  feature                    raw rho   partial rho   perm p    Holm p    dVar
+  focus_score                0.4050       0.2369    0.0049    0.0392    0.056
+  entropy                   -0.4050      -0.2369    0.0068    0.0479    0.056
+  cos_v2_to_native          -0.7569      -0.1804    0.0395    0.2370    0.033
+  total_energy              -0.2190      -0.1086    0.2186    1.0000    0.012
+  spectral_centroid_spread   0.1722      -0.0803    0.3662    1.0000    0.006
+  regional_energy            0.0588       0.0678    0.4453    1.0000    0.005
+  angular_anisotropy         0.1202       0.0366    0.6770    1.0000    0.001
+  angular_entropy_norm      -0.2332      -0.0024    0.9777    1.0000    0.000
+  S1 subsets:
+    translation  n=54  best: cos_v2_to_native       rho=-0.4011  Holm p=0.0200
+    rotation     n=33  best: entropy                rho=-0.6075  Holm p=0.0012
+
+--- N08 (n=130), pooled, all six controls regressed out ---
+  feature                    raw rho   partial rho   perm p    Holm p    dVar
+  total_energy               0.0655      -0.1216    0.1724    1.0000    0.015
+  angular_anisotropy         0.1378      -0.1035    0.2374    1.0000    0.011
+  cos_v2_to_native          -0.7243      -0.1016    0.2516    1.0000    0.010
+  spectral_centroid_spread   0.3723       0.0982    0.2649    1.0000    0.010
+  regional_energy            0.3134      -0.0813    0.3608    1.0000    0.007
+  angular_entropy_norm      -0.2075       0.0585    0.5049    1.0000    0.003
+  entropy                   -0.6257      -0.0495    0.5734    1.0000    0.002
+  focus_score                0.6257       0.0495    0.5748    1.0000    0.002
+  S1 subsets:
+    translation  n=54  best: cos_v2_to_native       rho=-0.4718  Holm p=0.0024
+    rotation     n=33  best: total_energy           rho=-0.2627  Holm p=1.0000
+
+------------------------------------------------------------------------------------
+FROZEN PASS MARKS
+  P1: some feature with |partial rho| >= 0.40 and Holm p < 0.05
+  P2: that same feature reduces residual variance by >= 10%
+
+  P1: FAIL -- no feature clears both at either frequency.
+      N06 best: focus_score            |rho|=0.2369  Holm p=0.0392
+      N08 best: total_energy           |rho|=0.1216  Holm p=1.0000
+  P2: not evaluated (P1 failed).
+
+  VERDICT: FAIL
+
+--- S3 frequency agreement ---
+  rho(N06) vs rho(N08) across 8 features: Spearman +0.1667
+  sign agreement: 4/8
+====================================================================================
