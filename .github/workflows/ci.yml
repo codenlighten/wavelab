@@ -56,8 +56,30 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -j"$(nproc)"
 
-      - name: Smoke-run wavecli
+      # End-to-end checks the unit tests cannot make: wavecli needs a scene
+      # source (--synthetic is 2D only and takes a shape), and the pose-mode
+      # conflict must exit 2 rather than silently picking a placement.
+      - name: Smoke-run wavecli (2D synthetic)
         run: |
-          ./build/bin/wavecli --dim 3 --nx 32 --ny 32 --nz 32 --dx 1.0 \
-            --steps 50 --probes 8 -o /tmp/smoke.json
-          test -s /tmp/smoke.json && echo "wavecli OK"
+          ./build/bin/wavecli --dim 2 --synthetic pocket \
+            --nx 64 --ny 64 --dx 1.0 --steps 50 --probes 8 -o /tmp/s2.json
+          test -s /tmp/s2.json
+
+      - name: Smoke-run wavecli (3D from PDB)
+        run: |
+          ./build/bin/wavecli --dim 3 --pdb data/pdb/apo/1HXB_apo.pdb \
+            --nx 32 --ny 32 --nz 32 --dx 1.5 --steps 50 --probes 8 \
+            --no-hydrogens -o /tmp/s3.json
+          test -s /tmp/s3.json
+
+      - name: Contradictory pose flags must be rejected
+        run: |
+          set +e
+          ./build/bin/wavecli --dim 3 --pdb data/pdb/apo/1HXB_apo.pdb \
+            --nx 32 --ny 32 --nz 32 --dx 1.5 --steps 10 \
+            --add-pdb data/ligands/extracted/1HXB_ROC.pdb --include-hetatm \
+            --pose-mode keep --place-at 1,2,3 -o /dev/null >/dev/null 2>&1
+          rc=$?
+          set -e
+          test "$rc" -eq 2 || { echo "expected exit 2, got $rc"; exit 1; }
+          echo "pose conflict rejected with exit 2"
