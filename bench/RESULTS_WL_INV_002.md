@@ -1,7 +1,7 @@
 # WL-INV-002 — Results
 
 Protocol: [`WL_INV_002_PROTOCOL.md`](WL_INV_002_PROTOCOL.md), frozen before
-any run. 106 float runs + 28 double runs, dx ∈ {1.10, 0.85, 0.60} Å, matched
+any run. 112 float runs + 28 double runs, dx ∈ {1.10, 0.85, 0.60, 0.30} Å, matched
 domain, matched physical duration, matched absorbing-layer depth.
 
 Runner: `bench/inv_experiment.py`. Analysis: `bench/inv_analysis.py`.
@@ -52,12 +52,12 @@ below are not an artifact of the rewrite.
 
 **Condition A** — probes fixed in the lab frame, nearest cell *(the published setup)*
 
-| θ | dx=1.10 | dx=0.85 | dx=0.60 |
-|---:|---:|---:|---:|
-| 15° | 8.83e-2 | 1.01e-1 | 7.14e-2 |
-| 45° | 1.22e-1 | 1.82e-1 | 1.38e-1 |
-| 90° | 1.74e-1 | 1.82e-1 | 1.55e-1 |
-| 180° | 1.66e-1 | 2.01e-1 | 1.95e-1 |
+| θ | dx=1.10 | dx=0.85 | dx=0.60 | dx=0.30 |
+|---:|---:|---:|---:|---:|
+| 15° | 8.83e-2 | 1.01e-1 | 7.14e-2 | — |
+| 45° | 1.22e-1 | 1.82e-1 | 1.38e-1 | 1.56e-1 |
+| 90° | 1.74e-1 | 1.82e-1 | 1.55e-1 | **1.67e-1** |
+| 180° | 1.66e-1 | 2.01e-1 | 1.95e-1 | — |
 
 **Condition B** — probes co-rotated, nearest cell
 
@@ -70,12 +70,18 @@ below are not an artifact of the rewrite.
 
 **Condition C** — probes co-rotated, multilinear sampling
 
-| θ | dx=1.10 | dx=0.85 | dx=0.60 |
-|---:|---:|---:|---:|
-| 15° | 4.77e-2 | 4.36e-2 | 4.62e-2 |
-| 45° | 6.36e-2 | 5.95e-2 | 6.47e-2 |
-| 90° | 3.94e-2 | 6.24e-2 | 4.63e-2 |
-| 180° | 4.41e-2 | 7.95e-2 | 5.33e-2 |
+| θ | dx=1.10 | dx=0.85 | dx=0.60 | dx=0.30 |
+|---:|---:|---:|---:|---:|
+| 15° | 4.77e-2 | 4.36e-2 | 4.62e-2 | — |
+| 45° | 6.36e-2 | 5.95e-2 | 6.47e-2 | 7.54e-2 |
+| 90° | 3.94e-2 | 6.24e-2 | 4.63e-2 | **2.15e-2** |
+| 180° | 4.41e-2 | 7.95e-2 | 5.33e-2 | — |
+
+The dx = 0.30 row covers θ ∈ {45°, 90°} in conditions A and C only, as the
+protocol's stretch goal specified (419–582 s and ~1 GB per run). Condition C
+at 90° is the lowest figure anywhere in the table; at 45° it is the highest
+in its row. Two angles are not enough to call that a trend, and it is not
+claimed as one.
 
 Condition D (probes fixed, multilinear) sits between A and B, confirming the
 two effects are separable and that placement is the larger one.
@@ -88,17 +94,22 @@ two effects are separable and that placement is the larger one.
 
 Pass mark: `A_A(90°, 0.60) < 0.5 · A_A(90°, 1.10)`.
 
-| dx | A_A(90°) |
-|---|---|
-| 1.10 | 0.173804 |
-| 0.85 | 0.181851 |
-| 0.60 | 0.155387 |
+| dx | cells | A_A(90°) |
+|---|---|---|
+| 1.10 | 88³ | 0.173804 |
+| 0.85 | 112³ | 0.181851 |
+| 0.60 | 160³ | 0.155387 |
+| 0.30 | 320³ | 0.167174 |
 
 Measured **0.155387**, pass mark **0.086902**. Not even monotone. Log–log
-slope over dx: **0.185** — effectively flat (first order would be 1.0).
+slope 1.10 → 0.60: **0.185**; over the full range 1.10 → 0.30: **0.030**
+(first order would be 1.0).
 
-**Refining the mesh from 1.10 Å to 0.60 Å — a 4.9× increase in cell count —
-reduced the artifact by 11%.** Resolution is not the binding constraint.
+**Refining from 1.10 Å to 0.30 Å — a 49× increase in cell count — changed
+the 90° artifact by 4%.** At 45° it got slightly *worse* (0.122 → 0.156,
+slope −0.192). Resolution is not the binding constraint, and that is now
+measured across a 3.7× range in spacing rather than inferred from three
+neighbouring points.
 
 ### H-INV-2 (measurement placement) — **PASS**
 
@@ -226,6 +237,7 @@ with resolution:
 | 1.10 | 0.2540 | 1.97 | 5 (11–15) | 4 |
 | 0.85 | 0.1963 | 2.55 | 4 (12–15) | 5 |
 | 0.60 | 0.1386 | 3.61 | 3 (13–15) | 6 |
+| 0.30 | 0.0693 | 7.22 | 1 (15) | 8 |
 
 At dx = 0.85, **104 of the 416 fingerprint components are identically zero
 by construction**, and only ~130 carry more than 1% of a probe's power.
@@ -302,8 +314,6 @@ placement was a genuine and now-fixed methodological error.
 - **Tie `f_min`/`f_max` to `dt`**, or at least refuse bands above the
   temporal Nyquist instead of emitting structural zeros.
 - **Re-assess compressibility** against the achievable rank, not 416.
-- dx = 0.30 row (running; 6 configurations) — will test whether flatness
-  persists at the first spacing where the *transient* is well resolved.
 - Unchanged from WL-POSE-001: H4 generalization, Vina baseline,
   symmetry-corrected RMSD, phase preservation, cross-entry receptor
   alignment, heterogeneous-media and CUDA checks on the damping guard.
