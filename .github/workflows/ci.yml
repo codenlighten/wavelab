@@ -1,0 +1,63 @@
+name: ci
+
+# Deliberately minimal: build and test in both precisions, nothing more.
+# The GUI is off because it needs X11/GL dev libraries and would make the
+# job slow and fragile for no coverage gain. Clang, sanitizers, a thread
+# sweep and CUDA parity are wanted but are not in this workflow yet --
+# see bench/RESULTS_WL_POSE_001.md for what is still outstanding.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: float
+            double: "OFF"
+          - name: double
+            double: "ON"
+    name: gcc / ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build libomp-dev
+
+      - name: Report provenance
+        run: |
+          echo "commit:  ${GITHUB_SHA}"
+          echo "ref:     ${GITHUB_REF}"
+          cmake --version | head -1
+          g++ --version | head -1
+          nproc
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWAVELAB_BUILD_GUI=OFF \
+            -DWAVELAB_BUILD_PYTHON=OFF \
+            -DWAVELAB_DOUBLE_PRECISION=${{ matrix.double }} \
+            -DWAVELAB_WERROR=ON
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j"$(nproc)"
+
+      - name: Smoke-run wavecli
+        run: |
+          ./build/bin/wavecli --dim 3 --nx 32 --ny 32 --nz 32 --dx 1.0 \
+            --steps 50 --probes 8 -o /tmp/smoke.json
+          test -s /tmp/smoke.json && echo "wavecli OK"
