@@ -63,7 +63,7 @@ constexpr Index PERIOD   = NCELL - 1;          // 24
 
 std::vector<double> unit(std::size_t m, std::size_t i) {
     std::vector<double> v(m, 0.0);
-    v[i] = 1.0;
+    v.at(i) = 1.0;
     return v;
 }
 
@@ -165,7 +165,7 @@ TEST_CASE("WL-OP-001C: the Hankel rank is NOT numerically recoverable here") {
     // improved, it fails and says so.
     auto const S = build();
     std::vector<double> B(S.m, 0.0);
-    B[12] = 1.0;
+    B.at(12) = 1.0;
     auto const gm = markov(S.A, B, 12, 2 * S.m);
     std::vector<std::vector<double>> H(S.m, std::vector<double>(S.m, 0.0));
     for (std::size_t i = 0; i < S.m; ++i)
@@ -188,7 +188,7 @@ TEST_CASE("WL-OP-001C: A V = V A_r holds exactly, and the reduction is exact") {
     auto const S = build();
     for (std::size_t s : {std::size_t{12}, std::size_t{8}}) {
         std::vector<double> B(S.m, 0.0);
-        B[s] = 1.0;
+        B.at(s) = 1.0;
 
         auto const Q  = krylov_basis(S.A, B);
         auto const Ar = compress(S.A, Q);
@@ -301,7 +301,7 @@ TEST_CASE("WL-OP-001C: the HARD source gives a different operator, verified") {
     double const pi = 3.14159265358979323846;
     double const u_in = std::sin(2.0 * pi * static_cast<double>(freq)
                                  * static_cast<double>(dt));
-    pred[SRC] += u_in;
+    pred.at(SRC) += u_in;
 
     double worst = 0.0, scale = 0.0;
     for (std::size_t i = 0; i < n; ++i) {
@@ -366,7 +366,7 @@ TEST_CASE("WL-OP-001C: the reduction keeps its contract, and corruption breaks i
     std::size_t const SRC = 12, PROBE = 8;
 
     std::vector<double> B(S.m, 0.0);
-    B[SRC] = 1.0;
+    B.at(SRC) = 1.0;
     auto const Q  = krylov_basis(S.A, B);
     auto const Ar = compress(S.A, Q);
     auto const k  = Q.size();
@@ -391,7 +391,7 @@ TEST_CASE("WL-OP-001C: the reduction keeps its contract, and corruption breaks i
         y.reserve(STEPS);
         for (std::size_t t = 0; t < STEPS; ++t) {
             x = matvec(Amat, x);
-            x[SRC] += u[t];      // same additive convention as B
+            x.at(SRC) += u[t];      // same additive convention as B
             y.push_back(x[PROBE]);
         }
         return y;
@@ -425,7 +425,7 @@ TEST_CASE("WL-OP-001C: the reduction keeps its contract, and corruption breaks i
     // part in 10^8. If this still agreed, the comparison would be measuring
     // nothing.
     auto Ar_bad = Ar;
-    Ar_bad[3][7] += 1e-8;
+    Ar_bad.at(3).at(7) += 1e-8;
     auto const yb = run_red(Ar_bad);
     double bad_gap = 0.0;
     for (std::size_t t = 0; t < STEPS; ++t)
@@ -441,8 +441,8 @@ TEST_CASE("WL-OP-001C: a dual certificate answers a resolvent query") {
     auto const S = build();
     auto const m = S.m;
     std::vector<double> b(m, 0.0), c(m, 0.0);
-    b[12] = 1.0;
-    c[8]  = 1.0;
+    b.at(12) = 1.0;
+    c.at(8)  = 1.0;
 
     double const z = 1.37;          // real, off the unit circle: well posed
     std::vector<std::vector<double>> Mz(m, std::vector<double>(m, 0.0));
@@ -500,7 +500,9 @@ TEST_CASE("WL-OP-001C: export the operator for exact certification") {
     // rank, as the case above records.
     auto const S = build();
     std::FILE* f = std::fopen("wl_op_A.hex", "w");
-    REQUIRE(f != nullptr);
+    // REQUIRE does not tell the optimiser f is non-null; a newer GCC than
+    // the one here traces that and rejects the build under -Werror.
+    if (f == nullptr) { FAIL("cannot open wl_op_A.hex for writing"); return; }
     std::fprintf(f, "%zu\n", S.m);
     for (std::size_t i = 0; i < S.m; ++i) {
         for (std::size_t j = 0; j < S.m; ++j)
