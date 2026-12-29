@@ -77,12 +77,25 @@ independent primes.
 | 5 | 46 | 46 | **46** | 46 | yes |
 | 4 | 40 | 40 | **40** | 40 | yes |
 
-**What this proves, precisely.** `rank over GF(p) ≤ rank over Q` always, so
-each entry is a certified *lower* bound. The Arnoldi reachable dimension is a
-certified *upper* bound on the McMillan degree. The two coincide, so the rank
-is **pinned exactly** — without appealing to agreement between primes. That
-agreement is corroboration, not proof, since only finitely many primes can
-drop a rank, and the script says so in those words.
+**CORRECTION (made in WL-OP-001D).** This section originally argued that
+`rank over GF(p) <= rank over Q` gives a lower bound, that the Arnoldi
+reachable dimension gives an upper bound, and that the two coinciding
+**pinned the rank exactly**. *That was over-stated.* The upper bound came
+from a **floating-point** Arnoldi breakdown, which certifies nothing over Q:
+a residual of 1e-16 is not a residual of zero.
+
+The lower-bound half stands — `rank over GF(p) <= rank over Q` is exact, and
+agreement between primes is corroboration rather than proof, since only
+finitely many primes can drop a rank.
+
+The gap is closed by [`bench/op_exact_certify.py`](op_exact_certify.py),
+which rebuilds the Krylov basis in exact `Fraction` arithmetic and verifies
+**invariance** (`A·v` reduces to exactly zero against the basis, for every
+basis vector) and **source containment** (`b` is in `V`) over Q. Those two,
+with independence by construction of the echelon form, bound the dimension
+from **both** sides over Q. Every dimension in the table above has since been
+re-certified that way and all agree; see
+[`RESULTS_WL_OP_001D.md`](RESULTS_WL_OP_001D.md) section 6.
 
 As your §4 notes, this certifies the exact rational model of the stored
 coefficients, which is **not** the same mathematical object as the rounded

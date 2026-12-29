@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""WL-OP-001C -- exact-arithmetic rank certificate for the extracted operator.
+"""WL-OP-001C -- finite-field rank certificate for the extracted operator.
+
+SUPERSEDED IN PART: this script's claim of an exact upper bound relied on a
+floating-point Arnoldi breakdown, which certifies nothing over Q. Use
+bench/op_exact_certify.py, which verifies invariance and source containment
+in exact rational arithmetic and bounds the dimension from both sides. The
+finite-field ranks computed here remain valid as exact LOWER bounds.
 
 Floating point cannot settle the Hankel rank for this system: the estimate
 slides from 24 to 40 purely with the cutoff and the separation margin never
