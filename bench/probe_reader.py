@@ -40,6 +40,9 @@ import struct
 import sys
 from pathlib import Path
 
+# A masked bin is an unavailable measurement, never a measured zero.
+UNAVAILABLE = complex(float("nan"), float("nan"))
+
 HEADER = struct.Struct("<8sIIId")   # magic, sizeof(Real), n_probes, n_steps, dt
 
 
@@ -178,15 +181,25 @@ class ProbeDump:
         return [abs(v) >= rel_floor * mx for v in s]
 
     def transfer(self, p, rel_floor=1e-3):
-        """Y_p(f)/S(f), zero where the source does not drive the bin.
+        """Y_p(f)/S(f), NaN where the source does not drive the bin.
 
-        Use `reliable_mask` to tell a true zero from a masked bin.
+        A masked bin is an UNAVAILABLE MEASUREMENT, not a measured zero, and
+        returning 0 would let it be averaged, summed or correlated as though
+        the structure had responded with nothing. NaN propagates instead, so
+        a masked bin that reaches a statistic makes itself known. Pair with
+        `reliable_mask` to count what is available before aggregating.
         """
         xp = self.complex_spectrum(p)
         s = self.source_spectrum()
         keep = self.reliable_mask(rel_floor)
-        return [a / b if (k and abs(b) > 0.0) else 0j
+        return [a / b if (k and abs(b) > 0.0) else UNAVAILABLE
                 for a, b, k in zip(xp, s, keep)]
+
+    def transfer_available(self, p, rel_floor=1e-3):
+        """(frequency, Y/S) pairs for the bins that were actually driven."""
+        t = self.transfer(p, rel_floor)
+        return [(f, v) for f, v in zip(self.freqs(), t)
+                if not cmath.isnan(v)]
 
     def power(self, p):
         return [abs(v) ** 2 for v in self.complex_spectrum(p)]

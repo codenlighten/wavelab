@@ -223,9 +223,15 @@ def test_reliability_mask():
         ok &= check("only the driven bin is reliable (%d of %d)"
                     % (sum(mask), len(mask)), sum(mask) == 1 and mask[k0])
         t = d.transfer(0, rel_floor=1e-3)
-        offs = [abs(t[k]) for k in range(len(t)) if k != k0]
-        ok &= check("transfer is exactly zero outside driven bins (max %.2e)"
-                    % max(offs), max(offs) == 0.0)
+        offs = [k for k in range(len(t)) if k != k0 and not cmath.isnan(t[k])]
+        ok &= check("undriven bins marked UNAVAILABLE, not zero (%d leaked)"
+                    % len(offs), not offs)
+        ok &= check("the driven bin is available",
+                    not cmath.isnan(t[k0]))
+        ok &= check("transfer_available returns only driven bins",
+                    len(d.transfer_available(0)) == 1)
+        ok &= check("NaN propagates into any aggregate of masked bins",
+                    math.isnan(abs(sum(t))))
         # without masking, undriven bins produce large spurious ratios
         raw = [abs(a / b) if abs(b) > 0 else 0.0
                for a, b in zip(d.complex_spectrum(0), d.source_spectrum())]
@@ -339,6 +345,63 @@ def test_sabotage(works):
     return ok
 
 
+def test_source_time_base(works):
+    """[8] The recorded source must be what was ACTUALLY injected.
+
+    FdtdCpuOmp::step() calls inject_sources_(t_ + dt_), so the value written
+    on step s belongs to time (s+1)*dt. main.cpp used to record
+    sin(omega * s * dt) -- off by exactly one sample, which multiplies S(f)
+    by a pure phase ramp: |S| untouched, so no power result moved, but every
+    transfer PHASE carried a spurious one-sample delay. With --pulse it
+    recorded zeros outright, so Y/S was undefined for the one source form a
+    transfer measurement wants.
+
+    This check fails if either regresses.
+    """
+    print("\n[8] recorded source matches the injection time base")
+    found = 0
+    ok = True
+    for w in works:
+        w = Path(w)
+        cands = sorted((w / "runs").glob("*.json")) + sorted(w.glob("*.json"))
+        for j in cands:
+            d = json.loads(j.read_text())
+            m = d.get("meta", {})
+            b = w / "raw" / (j.stem + ".bin")
+            if not b.exists():
+                b = j.with_suffix(".bin")
+            if not b.exists() or "source_kind" not in m:
+                continue
+            dump = pr.ProbeDump(b)
+            S = dump.source
+            if m["source_kind"] == "harmonic":
+                f = float(m.get("source_freq", m.get("freq", "nan")))
+                if f != f:
+                    continue
+                wom = 2 * math.pi * f
+                amp = float(m.get("source_amp", "1"))
+                e_new = max(abs(amp * math.sin(wom * (s + 1) * dump.dt) - v)
+                            for s, v in enumerate(S))
+                e_old = max(abs(amp * math.sin(wom * s * dump.dt) - v)
+                            for s, v in enumerate(S))
+                ok &= check("%s: matches (s+1)*dt (%.1e) not s*dt (%.1e)"
+                            % (j.stem, e_new, e_old),
+                            e_new < 1e-4 and e_old > 100 * max(e_new, 1e-12))
+                found += 1
+            elif m["source_kind"] == "gaussian_pulse":
+                nz = sum(1 for v in S if v != 0.0)
+                ok &= check("%s: pulse record is not all zeros (%d nonzero)"
+                            % (j.stem, nz), nz > 0)
+                found += 1
+            if found >= 4:
+                break
+        if found >= 4:
+            break
+    if not found:
+        print("    (no run carrying source_kind metadata; skipped)")
+    return ok
+
+
 def main():
     works = [w for w in sys.argv[1:] if Path(w).is_dir()]
     if not works:
@@ -354,6 +417,7 @@ def main():
     test_rejection()
     test_reliability_mask()
     test_rotational_equivariance(works)
+    test_source_time_base(works)
     test_sabotage(works)
     print("\n" + "=" * 72)
     print("%d passed, %d failed" % (len(PASS), len(FAIL)))

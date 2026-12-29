@@ -901,14 +901,16 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     sim.set_boundary(make_dirichlet<D>());
 
     IVec<D> src = resolve_source<D>(a, grid);
+    std::shared_ptr<Source<D>> src_obj;
     if (a.pulse_source) {
-        sim.add_source(std::make_shared<GaussianPulse<D>>(
+        src_obj = std::make_shared<GaussianPulse<D>>(
             src, /*amp=*/5.0_r, a.freq,
-            /*t0=*/3.0_r * a.pulse_sigma_t, a.pulse_sigma_t));
+            /*t0=*/3.0_r * a.pulse_sigma_t, a.pulse_sigma_t);
     } else {
-        sim.add_source(std::make_shared<HarmonicSource<D>>(
-            src, /*amp=*/1.0_r, a.freq));
+        src_obj = std::make_shared<HarmonicSource<D>>(
+            src, /*amp=*/1.0_r, a.freq);
     }
+    sim.add_source(src_obj);
 
     // Focus point shared by the probe array and the regional energy box.
     Vec<D> const focus = resolve_focus_center<D>(a, scene);
@@ -983,19 +985,43 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     // normalize the measured response by the source spectrum: without it a
     // probe spectrum conflates what the structure did with what the source
     // happened to put in.
+    //
+    // This USED to be reconstructed analytically here, as sin(omega * s * dt)
+    // for step s, with a flat zero whenever --pulse was in effect. Both were
+    // wrong:
+    //
+    //   * FdtdCpuOmp::step() calls inject_sources_(t_ + dt_), so the value
+    //     written on step s belongs to time (s+1)*dt, not s*dt. The record
+    //     was off by exactly one sample -- which multiplies S(f) by a pure
+    //     phase ramp exp(+2*pi*i*k/N). |S| is untouched, so no power result
+    //     was affected, but every transfer PHASE taken from a dump carried a
+    //     spurious one-sample delay.
+    //   * With --pulse the record was identically zero, so Y/S was
+    //     undefined for the one source form a transfer measurement actually
+    //     wants.
+    //
+    // Rather than reconstruct the formula a second time and risk it drifting
+    // from the Source classes, inject into a scratch field with the same
+    // object the simulation uses and read back what it wrote. That is exact
+    // for a hard source by construction, and it honours `active()`, so the
+    // record is zero exactly when nothing was injected. The scratch field is
+    // only allocated when a dump was asked for.
     std::vector<Real> source_signal;
-    source_signal.reserve(static_cast<std::size_t>(a.steps));
-    {
-        Real const omega = static_cast<Real>(2.0 * 3.14159265358979323846)
-                         * a.freq;
-        for (Index st = 0; st < a.steps; ++st) {
-            Real const t = static_cast<Real>(st) * dt;
-            source_signal.push_back(a.pulse_source ? Real{0}
-                                            : std::sin(omega * t));
-        }
+    std::unique_ptr<Field<Real, D>> src_probe;
+    if (!a.dump_probes_path.empty()) {
+        source_signal.reserve(static_cast<std::size_t>(a.steps));
+        src_probe = std::make_unique<Field<Real, D>>(grid);
     }
+    auto record_injection = [&](Index step_index) {
+        if (!src_probe) return;
+        Real const t_new = static_cast<Real>(step_index + 1) * dt;
+        (*src_probe)(src) = Real{0};
+        if (src_obj->active(t_new)) src_obj->inject(*src_probe, t_new, dt);
+        source_signal.push_back((*src_probe)(src));
+    };
 
     for (Index s = 0; s < a.steps; ++s) {
+        record_injection(s);
         sim.step();
         if (multi) probe_array.record(sim.current());
         else       probe_record<D>(sim.current(), probe, series);
@@ -1244,6 +1270,14 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     fp.meta["band_f_min"]      = std::to_string(static_cast<double>(a.band_f_min));
     fp.meta["band_f_max"]      = std::to_string(static_cast<double>(a.band_f_max));
     fp.meta["nyquist_time"]    = std::to_string(0.5 / static_cast<double>(dt));
+    // Both source forms default to soft=false, i.e. u_next(src) = value: the
+    // excitation OVERWRITES the source cell instead of adding to it. In
+    // state-space terms B is a Dirichlet lift, not an additive input, which
+    // is what any H(z) = C(zI-A)^-1 B comparison has to model.
+    fp.meta["source_kind"]     = a.pulse_source ? "gaussian_pulse" : "harmonic";
+    fp.meta["source_hard"]     = "true";
+    fp.meta["source_amp"]      = a.pulse_source ? "5" : "1";
+    fp.meta["source_time_base"] = "inject at (step+1)*dt";
     fp.meta["probe_rotate_deg"] = std::to_string(
         static_cast<double>(a.probe_rotate_deg));
     fp.meta["real_bytes"]      = std::to_string(sizeof(Real));
