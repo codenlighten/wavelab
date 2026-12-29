@@ -8,12 +8,13 @@ fixed seed, partial correlation by the recursive formula on ranks.
 import json, math, random, sys
 from pathlib import Path
 
-PERMS = 100000
+PERMS = 20000
 SEED = 20261228
 
 WAVE = ["R_E", "cos_v2_to_native", "angular_anisotropy",
         "angular_entropy_norm", "spectral_centroid_spread"]
-BASE = ["clash", "contacts", "lj"]
+BASE = ["clash", "contacts", "lj", "min_dist", "shape_comp",
+        "coulomb_crude"]
 
 
 def ranks(v):
@@ -187,6 +188,9 @@ def main():
     near = [r for r in pert if r["rmsd"] <= 2.0]
     block("Near-native subset (RMSD <= 2 A)", near)
 
+    inv_info = invariance(D)
+    differential_rank(D)
+
     print("\n--- Per-pose table (first 40 by RMSD) ---")
     print("  %-14s %-11s %6s %10s %9s %6s %7s" %
           ("pose", "kind", "rmsd", "R_E", "cos_nat", "clash", "contacts"))
@@ -194,6 +198,160 @@ def main():
         print("  %-14s %-11s %6.2f %10.6f %9.6f %6d %7d"
               % (r["name"], r["kind"], r["rmsd"], r["R_E"],
                  r["cos_v2_to_native"], r["clash"], r["contacts"]))
+
+
+def jacobi_eig(A, iters=60):
+    """Eigenvalues/vectors of a symmetric matrix. No numpy here."""
+    n = len(A)
+    a = [row[:] for row in A]
+    v = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+    for _ in range(iters):
+        off = math.sqrt(sum(a[i][j] ** 2 for i in range(n)
+                            for j in range(n) if i != j))
+        if off < 1e-12:
+            break
+        for q in range(1, n):
+            for pp in range(q):
+                if abs(a[pp][q]) < 1e-18:
+                    continue
+                th = (a[q][q] - a[pp][pp]) / (2.0 * a[pp][q])
+                tsign = 1.0 if th >= 0 else -1.0
+                tt = tsign / (abs(th) + math.sqrt(th * th + 1.0))
+                c = 1.0 / math.sqrt(tt * tt + 1.0)
+                s = tt * c
+                for k in range(n):
+                    akp, akq = a[k][pp], a[k][q]
+                    a[k][pp] = c * akp - s * akq
+                    a[k][q] = s * akp + c * akq
+                for k in range(n):
+                    apk, aqk = a[pp][k], a[q][k]
+                    a[pp][k] = c * apk - s * aqk
+                    a[q][k] = s * apk + c * aqk
+                for k in range(n):
+                    vkp, vkq = v[k][pp], v[k][q]
+                    v[k][pp] = c * vkp - s * vkq
+                    v[k][q] = s * vkp + c * vkq
+    ev = [a[i][i] for i in range(n)]
+    order = sorted(range(n), key=lambda i: -ev[i])
+    return ([ev[i] for i in order],
+            [[v[r][i] for i in order] for r in range(n)])
+
+
+def differential_rank(D):
+    """Singular-value structure of dY = Y_pose - Y_native, with a held-out
+    check. Fingerprints are POWER spectra -- phase was discarded upstream,
+    so this is the rank of magnitude responses only."""
+    recs = D["records"]
+    nat = [r for r in recs if r["kind"] == "native"]
+    if not nat:
+        print("\n(no native record; skipping rank analysis)")
+        return
+    y0 = nat[0]["spectral"]
+    rows, names = [], []
+    for r in recs:
+        if r["kind"] == "native" or not r.get("spectral"):
+            continue
+        rows.append([a - b for a, b in zip(r["spectral"], y0)])
+        names.append(r["name"])
+    n = len(rows)
+    if n < 8:
+        print("\n(too few differential rows)")
+        return
+
+    print("\n--- Differential response structure (dY = Y_pose - Y_native) ---")
+    print("  %d perturbations x %d spectral bins (power only, no phase)"
+          % (n, len(rows[0])))
+
+    G = [[sum(x * y for x, y in zip(rows[i], rows[j])) for j in range(n)]
+         for i in range(n)]
+    ev, _ = jacobi_eig(G)
+    sv = [math.sqrt(max(0.0, e)) for e in ev]
+    tot = sum(s * s for s in sv)
+    if tot <= 0:
+        print("  all-zero differential: no response change at all")
+        return
+    cum, r90, r99 = 0.0, None, None
+    for i, s in enumerate(sv, 1):
+        cum += s * s
+        if r90 is None and cum / tot >= 0.90:
+            r90 = i
+        if r99 is None and cum / tot >= 0.99:
+            r99 = i
+    print("  top singular values (normalized): %s"
+          % ", ".join("%.4f" % (s / sv[0]) for s in sv[:8]))
+    print("  effective rank: %d for 90%% of energy, %d for 99%%  (of %d)"
+          % (r90, r99, n))
+
+    # Held-out: fit the basis on half, measure capture on the other half.
+    rng = random.Random(SEED)
+    idx = list(range(n)); rng.shuffle(idx)
+    half = n // 2
+    A, B = idx[:half], idx[half:]
+    GA = [[sum(x * y for x, y in zip(rows[i], rows[j])) for j in A] for i in A]
+    evA, vecA = jacobi_eig(GA)
+    for k in (1, 2, 3, 5, 10):
+        if k > len(A):
+            break
+        basis = []
+        for c in range(k):
+            s = math.sqrt(max(0.0, evA[c]))
+            if s <= 1e-12:
+                continue
+            vec = [0.0] * len(rows[0])
+            for rr, i in enumerate(A):
+                w = vecA[rr][c]
+                ri = rows[i]
+                for b in range(len(vec)):
+                    vec[b] += w * ri[b]
+            nv = math.sqrt(sum(x * x for x in vec)) or 1.0
+            basis.append([x / nv for x in vec])
+        capt = []
+        for i in B:
+            ri = rows[i]
+            e = sum(x * x for x in ri)
+            if e <= 0:
+                continue
+            pe = sum(sum(x * y for x, y in zip(ri, bv)) ** 2 for bv in basis)
+            capt.append(pe / e)
+        if capt:
+            print("  held-out capture with k=%-2d basis vectors: %.3f (mean over %d)"
+                  % (k, sum(capt) / len(capt), len(capt)))
+
+
+def invariance(D):
+    """Joint translation is a real invariance test. Joint rotation is NOT:
+    the Cartesian grid and the golden-angle probe layout do not rotate with
+    the molecule, so it measures discretization anisotropy -- which bounds
+    the artifact floor for the rotation experiment."""
+    inv = D.get("invariance", [])
+    if not inv:
+        return {}
+    recs = D["records"]
+    nat = [r for r in recs if r["kind"] == "native"][0]
+    apo_re = D["apo"]["regional_energy"]
+    base_re = nat["scalars"]["regional_energy"] / apo_re
+
+    print("\n--- Invariance / anisotropy controls (vs native) ---")
+    print("  %-22s %-18s %11s %11s %10s"
+          % ("control", "kind", "dR_E(rel)", "cos_to_nat", "d_aniso"))
+    floors = {"joint_translation": 0.0, "joint_rotation": 0.0}
+    cosfloor = {"joint_translation": 1.0, "joint_rotation": 1.0}
+    for r in inv:
+        re = r["scalars"]["regional_energy"] / apo_re
+        drel = abs(re - base_re) / abs(base_re)
+        cos = r.get("cos_v2_to_native", float("nan"))
+        dan = abs(r["scalars"]["angular_anisotropy"]
+                  - nat["scalars"]["angular_anisotropy"])
+        print("  %-22s %-18s %11.3e %11.6f %10.4f"
+              % (r["tag"], r["kind"], drel, cos, dan))
+        floors[r["kind"]] = max(floors[r["kind"]], drel)
+        if not math.isnan(cos):
+            cosfloor[r["kind"]] = min(cosfloor[r["kind"]], cos)
+    print("\n  floor  R_E rel: joint-translation %.3e | joint-rotation %.3e"
+          % (floors["joint_translation"], floors["joint_rotation"]))
+    print("  floor  cos     : joint-translation %.6f | joint-rotation %.6f"
+          % (cosfloor["joint_translation"], cosfloor["joint_rotation"]))
+    return {"floors": floors, "cosfloor": cosfloor}
 
 
 if __name__ == "__main__":

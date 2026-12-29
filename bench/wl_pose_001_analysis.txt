@@ -1,0 +1,193 @@
+==========================================================================
+WL-POSE-001 -- 1HXB / saquinavir, 1514 receptor + 49 ligand heavy atoms
+==========================================================================
+
+Integrity: 0/130 runs with probes in PML or silent (clean)
+
+--- Replicate noise floor (native pose, threads 1/4/12) ---
+  regional_energy            spread 0.000e+00  (rel 0.00e+00)
+  angular_anisotropy         spread 0.000e+00  (rel 0.00e+00)
+  angular_entropy_norm       spread 0.000e+00  (rel 0.00e+00)
+  spectral_centroid_spread   spread 0.000e+00  (rel 0.00e+00)
+  spectral (416 bins)        max |diff| 0.000e+00
+
+--- Native pose vs perturbed range ---
+  metric                           native            min .. max           native rank
+  R_E                            0.381076       0.364705 .. 0.890204      21/130
+  cos_v2_to_native                      1       0.682461 .. 1             130/130
+  angular_anisotropy             0.417195       0.358165 .. 2.44855       8/130
+  angular_entropy_norm           0.973302       0.679326 .. 0.980123      120/130
+  spectral_centroid_spread      0.0230056      0.0230056 .. 0.0809129     1/130
+  clash                                 6              3 .. 302           9/130
+  contacts                            250            232 .. 1083          14/130
+  lj                             -5.33963       -25.9463 .. 5.83237e+11   41/130
+  min_dist                         2.7591       0.169968 .. 2.7779        129/130
+  shape_comp                         20.6        1.91606 .. 26.0625       124/130
+  coulomb_crude                  0.494291      -0.626987 .. 2.1006        94/130
+
+--- PRIMARY: all perturbed poses (n=129) ---
+  metric vs RMSD                 rho   p(perm)   partial rho | clash,contacts
+  R_E                          0.517   0.00005     0.033
+  cos_v2_to_native            -0.844   0.00005    -0.381
+  angular_anisotropy           0.741   0.00005     0.345
+  angular_entropy_norm        -0.752   0.00005    -0.335
+  spectral_centroid_spread     0.757   0.00005     0.111
+  -- wave vs classical --        rho   p(perm)
+  R_E                          0.596   0.00005   (vs clash)
+  R_E                          0.584   0.00005   (vs contacts)
+  cos_v2_to_native            -0.889   0.00005   (vs clash)
+  cos_v2_to_native            -0.866   0.00005   (vs contacts)
+  angular_anisotropy           0.725   0.00005   (vs clash)
+  angular_anisotropy           0.718   0.00005   (vs contacts)
+  angular_entropy_norm        -0.748   0.00005   (vs clash)
+  angular_entropy_norm        -0.745   0.00005   (vs contacts)
+  spectral_centroid_spread     0.861   0.00005   (vs clash)
+  spectral_centroid_spread     0.838   0.00005   (vs contacts)
+
+--- Rotation-only subset (composition and contacts near-constant) (n=33) ---
+  metric vs RMSD                 rho   p(perm)   partial rho | clash,contacts
+  R_E                          0.286   0.10689    -0.166
+  cos_v2_to_native            -0.871   0.00005    -0.669
+  angular_anisotropy           0.724   0.00005     0.222
+  angular_entropy_norm        -0.717   0.00005    -0.178
+  spectral_centroid_spread     0.685   0.00015    -0.062
+  -- wave vs classical --        rho   p(perm)
+  R_E                          0.501   0.00330   (vs clash)
+  R_E                          0.433   0.01180   (vs contacts)
+  cos_v2_to_native            -0.900   0.00005   (vs clash)
+  cos_v2_to_native            -0.891   0.00005   (vs contacts)
+  angular_anisotropy           0.856   0.00005   (vs clash)
+  angular_anisotropy           0.855   0.00005   (vs contacts)
+  angular_entropy_norm        -0.870   0.00005   (vs clash)
+  angular_entropy_norm        -0.883   0.00005   (vs contacts)
+  spectral_centroid_spread     0.923   0.00005   (vs clash)
+  spectral_centroid_spread     0.903   0.00005   (vs contacts)
+
+--- Translation-only subset (n=54) ---
+  metric vs RMSD                 rho   p(perm)   partial rho | clash,contacts
+  R_E                          0.913   0.00005     0.584
+  cos_v2_to_native            -0.957   0.00005    -0.623
+  angular_anisotropy           0.896   0.00005     0.658
+  angular_entropy_norm        -0.902   0.00005    -0.627
+  spectral_centroid_spread     0.959   0.00005     0.698
+  -- wave vs classical --        rho   p(perm)
+  R_E                          0.911   0.00005   (vs clash)
+  R_E                          0.912   0.00005   (vs contacts)
+  cos_v2_to_native            -0.960   0.00005   (vs clash)
+  cos_v2_to_native            -0.888   0.00005   (vs contacts)
+  angular_anisotropy           0.816   0.00005   (vs clash)
+  angular_anisotropy           0.746   0.00005   (vs contacts)
+  angular_entropy_norm        -0.838   0.00005   (vs clash)
+  angular_entropy_norm        -0.776   0.00005   (vs contacts)
+  spectral_centroid_spread     0.963   0.00005   (vs clash)
+  spectral_centroid_spread     0.911   0.00005   (vs contacts)
+
+--- Random rigid subset (n=30) ---
+  metric vs RMSD                 rho   p(perm)   partial rho | clash,contacts
+  R_E                          0.254   0.17304    -0.054
+  cos_v2_to_native            -0.490   0.00675     0.145
+  angular_anisotropy           0.153   0.42143    -0.126
+  angular_entropy_norm        -0.176   0.35583     0.126
+  spectral_centroid_spread     0.354   0.05195    -0.126
+  -- wave vs classical --        rho   p(perm)
+  R_E                          0.364   0.04975   (vs clash)
+  R_E                          0.405   0.02755   (vs contacts)
+  cos_v2_to_native            -0.721   0.00005   (vs clash)
+  cos_v2_to_native            -0.757   0.00005   (vs contacts)
+  angular_anisotropy           0.277   0.14084   (vs clash)
+  angular_anisotropy           0.345   0.06435   (vs contacts)
+  angular_entropy_norm        -0.303   0.10479   (vs clash)
+  angular_entropy_norm        -0.375   0.04450   (vs contacts)
+  spectral_centroid_spread     0.541   0.00230   (vs clash)
+  spectral_centroid_spread     0.589   0.00080   (vs contacts)
+
+--- Near-native subset (RMSD <= 2 A) (n=46) ---
+  metric vs RMSD                 rho   p(perm)   partial rho | clash,contacts
+  R_E                          0.691   0.00005     0.257
+  cos_v2_to_native            -0.908   0.00005    -0.668
+  angular_anisotropy           0.738   0.00005     0.283
+  angular_entropy_norm        -0.699   0.00005    -0.138
+  spectral_centroid_spread     0.904   0.00005     0.647
+  -- wave vs classical --        rho   p(perm)
+  R_E                          0.753   0.00005   (vs clash)
+  R_E                          0.649   0.00005   (vs contacts)
+  cos_v2_to_native            -0.837   0.00005   (vs clash)
+  cos_v2_to_native            -0.429   0.00325   (vs contacts)
+  angular_anisotropy           0.744   0.00005   (vs clash)
+  angular_anisotropy           0.467   0.00100   (vs contacts)
+  angular_entropy_norm        -0.752   0.00005   (vs clash)
+  angular_entropy_norm        -0.519   0.00040   (vs contacts)
+  spectral_centroid_spread     0.911   0.00005   (vs clash)
+  spectral_centroid_spread     0.615   0.00005   (vs contacts)
+
+--- Invariance / anisotropy controls (vs native) ---
+  control                kind                 dR_E(rel)  cos_to_nat    d_aniso
+  alignd_0.85            joint_translation    0.000e+00    1.000000     0.0000
+  alignd_1.70            joint_translation    3.274e-07    1.000000     0.0000
+  subcell_0.40           joint_translation    1.107e-07    1.000000     0.0000
+  subcell_1.00           joint_translation    2.167e-07    1.000000     0.0000
+  diag_0.85              joint_translation    1.425e-06    1.000000     0.0000
+  z015                   joint_rotation       1.176e-01    0.909395     0.0191
+  x015                   joint_rotation       1.136e-01    0.908911     0.0492
+  z045                   joint_rotation       2.701e-01    0.814557     0.0109
+  x045                   joint_rotation       3.845e-02    0.817562     0.1842
+  z090                   joint_rotation       3.600e-01    0.770642     0.0455
+  x090                   joint_rotation       2.721e-01    0.854619     0.0585
+  z180                   joint_rotation       4.153e-01    0.691334     0.1371
+  x180                   joint_rotation       5.309e-02    0.864855     1.2143
+
+  floor  R_E rel: joint-translation 1.425e-06 | joint-rotation 4.153e-01
+  floor  cos     : joint-translation 1.000000 | joint-rotation 0.691334
+
+--- Differential response structure (dY = Y_pose - Y_native) ---
+  129 perturbations x 416 spectral bins (power only, no phase)
+  top singular values (normalized): 1.0000, 0.3960, 0.3681, 0.3205, 0.3073, 0.2674, 0.2517, 0.2305
+  effective rank: 27 for 90% of energy, 66 for 99%  (of 129)
+  held-out capture with k=1  basis vectors: 0.319 (mean over 65)
+  held-out capture with k=2  basis vectors: 0.358 (mean over 65)
+  held-out capture with k=3  basis vectors: 0.404 (mean over 65)
+  held-out capture with k=5  basis vectors: 0.477 (mean over 65)
+  held-out capture with k=10 basis vectors: 0.593 (mean over 65)
+
+--- Per-pose table (first 40 by RMSD) ---
+  pose           kind          rmsd        R_E   cos_nat  clash contacts
+  native         native        0.00   0.381076  1.000000      6     250
+  tr_y-00.2      translation   0.25   0.383678  0.989455      3     250
+  tr_x+00.2      translation   0.25   0.377187  0.982478      5     258
+  tr_x-00.2      translation   0.25   0.388063  0.984967      4     246
+  tr_z+00.2      translation   0.25   0.374632  0.983765      4     256
+  tr_z-00.2      translation   0.25   0.382463  0.986859      5     247
+  tr_y+00.2      translation   0.25   0.383581  0.987484      8     258
+  rot_y_005      rotation      0.33   0.380099  0.982013      6     245
+  rot_z_005      rotation      0.35   0.376682  0.970415      6     256
+  rot_x_005      rotation      0.45   0.381104  0.974946      7     247
+  tr_y-00.5      translation   0.50   0.369870  0.971592      4     255
+  tr_x+00.5      translation   0.50   0.397567  0.955904     13     273
+  tr_x-00.5      translation   0.50   0.391550  0.967170      5     246
+  tr_z+00.5      translation   0.50   0.377929  0.969097      5     255
+  tr_z-00.5      translation   0.50   0.391993  0.979171     10     247
+  tr_y+00.5      translation   0.50   0.396989  0.969905     11     257
+  rot_y_010      rotation      0.66   0.383851  0.959027     12     250
+  rot_z_010      rotation      0.70   0.378747  0.932732     11     264
+  rot_x_010      rotation      0.89   0.376631  0.952000     12     236
+  rot_y_015      rotation      0.99   0.396350  0.951392     24     261
+  tr_y-01.0      translation   1.00   0.367038  0.947704     12     240
+  tr_x+01.0      translation   1.00   0.411561  0.919526     26     308
+  tr_x-01.0      translation   1.00   0.409103  0.914306      9     269
+  tr_z+01.0      translation   1.00   0.385963  0.924228     11     244
+  tr_z-01.0      translation   1.00   0.393213  0.957587     18     251
+  tr_y+01.0      translation   1.00   0.408074  0.955509     15     250
+  comb_015_00.5  combined      1.05   0.400841  0.956192     15     254
+  rot_z_015      rotation      1.06   0.390743  0.941814     23     279
+  rot_y_020      rotation      1.32   0.403294  0.941581     35     283
+  rot_x_015      rotation      1.34   0.388458  0.939427     13     233
+  comb_015_01.0  combined      1.36   0.397469  0.944269     25     270
+  rot_z_020      rotation      1.40   0.394571  0.930517     37     297
+  tr_y-01.5      translation   1.50   0.376416  0.921428     20     232
+  tr_x+01.5      translation   1.50   0.440999  0.855501     60     364
+  tr_x-01.5      translation   1.50   0.468501  0.888634     36     304
+  tr_z+01.5      translation   1.50   0.403041  0.908042     20     254
+  tr_z-01.5      translation   1.50   0.406597  0.946884     30     263
+  tr_y+01.5      translation   1.50   0.437196  0.919987     29     265
+  rot_x_020      rotation      1.78   0.399802  0.923626     19     242
+  rand_15        random        1.87   0.438380  0.884809     28     250
