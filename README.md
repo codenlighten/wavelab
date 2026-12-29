@@ -28,6 +28,7 @@ any AUC in this repo:
 - [`bench/RESULTS_WL_POSE_001.md`](bench/RESULTS_WL_POSE_001.md) — **WL-POSE-001**: translation sensitivity is real and controlled; rotation is confounded (cause identified in WL-INV-002, not the mesh); no information beyond classical steric descriptors
 - [`bench/RESULTS_WL_INV_002.md`](bench/RESULTS_WL_INV_002.md) — **WL-INV-002**: the rotation artifact was the probe array never rotating with the structure, not the mesh — and the source frequency is above what the grid can propagate at every spacing tested
 - [`bench/RESULTS_WL_POSE_002.md`](bench/RESULTS_WL_POSE_002.md) — **WL-POSE-002**: with the measurement corrected, the orientation signal exceeds the artifact for the first time — inside a narrow excitation window (4–10 points per *local* wavelength), bounded below by discretization and above by the wave outgrowing the ligand
+- [`bench/RESULTS_WL_INFO_001.md`](bench/RESULTS_WL_INFO_001.md) — **WL-INFO-001**: *negative result.* With all six classical descriptors regressed out at a resolved excitation, the fingerprint adds nothing usable about pose — best partial ρ 0.237 against a 0.40 mark, 5.6% variance reduction against 10%, and the two excitations disagree. Correct and resolved was not sufficient.
 
 Report any new feature's rank correlation with atom count alongside its
 AUC, and an exact p-value from `bench/permutation_test.py`; on current
