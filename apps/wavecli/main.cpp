@@ -189,6 +189,12 @@ struct Args {
     Real        probe_radius = -1.0_r;   // < 0 → auto (region_half)
     bool        probe_normalize = false; // per-probe L2 before concatenation
     std::size_t bands      = 16;         // spectral bins PER PROBE
+
+    // WL-INV-002 coordinate-representation controls.
+    Index       pml_cells  = 20;         // absorbing layer depth, in CELLS
+    bool        probe_interp = false;    // multilinear instead of nearest cell
+    Real        probe_rotate_deg = 0.0_r;
+    Vec<3>      probe_rotate_axis{0.0_r, 0.0_r, 1.0_r};
 };
 
 void print_usage() {
@@ -249,6 +255,14 @@ void print_usage() {
     std::puts("                   concatenation, so prototype cosine compares");
     std::puts("                   scattering PATTERN rather than magnitude.");
     std::puts("  --bands N        spectral bins per probe (default 16)");
+    std::puts("  --pml-cells N    absorbing layer depth in cells (default 20).");
+    std::puts("                   Physical depth is N*dx, so hold N*dx fixed");
+    std::puts("                   when comparing across --dx.");
+    std::puts("  --probe-interp   sample probes multilinearly at their exact");
+    std::puts("                   world position instead of the nearest cell.");
+    std::puts("  --probe-rotate DEG[,AX,AY,AZ]  rotate the probe array about");
+    std::puts("                   the focus point (default axis z). Use to");
+    std::puts("                   co-rotate probes with a rotated structure.");
     std::puts("  --prototype <dir> compute binder_correlation vs prototype");
     std::puts("  --csv <path>     append CSV row to <path>");
 }
@@ -318,6 +332,31 @@ std::optional<Args> parse_args(int argc, char** argv) {
         }
         else if (s == "--probe-radius") { a.probe_radius = static_cast<Real>(std::atof(need("--probe-radius"))); }
         else if (s == "--probe-normalize") { a.probe_normalize = true; }
+        else if (s == "--pml-cells") {
+            long long const v = std::atoll(need("--pml-cells"));
+            if (v < 0) { std::fprintf(stderr, "--pml-cells must be >= 0\n"); std::exit(2); }
+            a.pml_cells = static_cast<Index>(v);
+        }
+        else if (s == "--probe-interp") { a.probe_interp = true; }
+        else if (s == "--probe-rotate") {
+            char const* v = need("--probe-rotate");
+            double deg = 0.0, ax = 0.0, ay = 0.0, az = 1.0;
+            int const got = std::sscanf(v, "%lf,%lf,%lf,%lf", &deg, &ax, &ay, &az);
+            if (got != 1 && got != 4) {
+                std::fprintf(stderr,
+                    "--probe-rotate wants DEG or DEG,AX,AY,AZ\n");
+                std::exit(2);
+            }
+            if (got == 1) { ax = 0.0; ay = 0.0; az = 1.0; }
+            if (ax == 0.0 && ay == 0.0 && az == 0.0) {
+                std::fprintf(stderr, "--probe-rotate axis must be nonzero\n");
+                std::exit(2);
+            }
+            a.probe_rotate_deg = static_cast<Real>(deg);
+            a.probe_rotate_axis = Vec<3>{static_cast<Real>(ax),
+                                         static_cast<Real>(ay),
+                                         static_cast<Real>(az)};
+        }
         else if (s == "--bands") {
             long long const v = std::atoll(need("--bands"));
             if (v < 1) { std::fprintf(stderr, "--bands must be >= 1\n"); std::exit(2); }
@@ -710,7 +749,7 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     build_medium_from_fields<D>(medium, &rho,
                                 charge_field.get(), hydro_field.get(),
                                 c0, w);
-    Index const pml_cells = 20;
+    Index const pml_cells = a.pml_cells;
     apply_pml(medium, PmlSpec{pml_cells, /*alpha_max_factor=*/2.0_r,
                               /*polynomial_order=*/3});
 
@@ -741,7 +780,9 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     ProbeArray<D> probe_array;
     if (multi) {
         probe_array = make_probe_array<D>(grid, focus, probe_r, a.probes_n,
-                                          a.steps);
+                                          a.steps, a.probe_interp,
+                                          a.probe_rotate_deg,
+                                          a.probe_rotate_axis);
     } else {
         series.reserve(static_cast<std::size_t>(a.steps));
     }
@@ -971,6 +1012,17 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
            std::to_string(static_cast<double>(a.pose_translate[2])))
         : std::string{"0,0,0"};
     fp.meta["probes"]          = std::to_string(a.probes_n);
+    // WL-INV-002 provenance: every quantity that makes a cross-dx
+    // comparison meaningful or meaningless.
+    fp.meta["pml_cells"]       = std::to_string(a.pml_cells);
+    fp.meta["pml_depth_A"]     = std::to_string(
+        static_cast<double>(a.pml_cells) * static_cast<double>(a.dx));
+    fp.meta["domain_A"]        = std::to_string(
+        static_cast<double>(a.nx) * static_cast<double>(a.dx));
+    fp.meta["probe_sampling"]  = a.probe_interp ? "multilinear" : "nearest";
+    fp.meta["probe_rotate_deg"] = std::to_string(
+        static_cast<double>(a.probe_rotate_deg));
+    fp.meta["real_bytes"]      = std::to_string(sizeof(Real));
     fp.meta["bands_per_probe"] = std::to_string(nbands);
     if (multi) {
         fp.meta["probe_radius_A"] = std::to_string(static_cast<double>(probe_r));

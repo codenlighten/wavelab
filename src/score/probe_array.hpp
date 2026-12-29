@@ -91,6 +91,67 @@ inline std::vector<Vec<D>> probe_positions(Vec<D> center, Real radius,
     return out;
 }
 
+// --- Probe-array rotation (WL-INV-002) -------------------------------------
+//
+// Rotate probe world positions about `center` by `deg` around `axis`.
+//
+// WHY: the golden-angle layout is fixed in LAB coordinates. When the
+// molecule is rotated by R, probe p no longer samples the same point of
+// the structure it sampled before -- it samples a different direction
+// entirely. Comparing F(RS) to F(S) probe-by-probe therefore mixes two
+// effects: the mesh's own anisotropy, and the fact that the measurement
+// apparatus did not come along for the ride.
+//
+// Co-rotating the probes by the SAME R removes the second effect: probe p
+// then sits exactly where R maps its old position, so any residual
+// difference is attributable to the grid and the sampling, not to the
+// layout. This is the control that separates measurement placement from
+// discretization.
+template <int D>
+inline void rotate_probe_positions(std::vector<Vec<D>>& pts, Vec<D> center,
+                                   Real deg, Vec<3> axis) {
+    if (deg == Real{0}) return;
+    double const th = static_cast<double>(deg) * 3.14159265358979323846 / 180.0;
+    double const s = std::sin(th), c = std::cos(th), t = 1.0 - c;
+
+    if constexpr (D == 3) {
+        double const a0 = static_cast<double>(axis[0]);
+        double const a1 = static_cast<double>(axis[1]);
+        double const a2 = static_cast<double>(axis[2]);
+        double const n = std::sqrt(a0 * a0 + a1 * a1 + a2 * a2);
+        if (n == 0.0) return;
+        double const ux = a0 / n, uy = a1 / n, uz = a2 / n;
+        double const m[3][3] = {
+            {c + ux*ux*t,      ux*uy*t - uz*s,  ux*uz*t + uy*s},
+            {uy*ux*t + uz*s,   c + uy*uy*t,     uy*uz*t - ux*s},
+            {uz*ux*t - uy*s,   uz*uy*t + ux*s,  c + uz*uz*t}};
+        for (Vec<3>& p : pts) {
+            double const x = static_cast<double>(p[0])
+                           - static_cast<double>(center[0]);
+            double const y = static_cast<double>(p[1])
+                           - static_cast<double>(center[1]);
+            double const z = static_cast<double>(p[2])
+                           - static_cast<double>(center[2]);
+            for (std::size_t d = 0; d < 3; ++d) {
+                p[d] = static_cast<Real>(static_cast<double>(center[d])
+                       + m[d][0]*x + m[d][1]*y + m[d][2]*z);
+            }
+        }
+    } else if constexpr (D == 2) {
+        // Only rotation about z is meaningful in the plane; axis ignored.
+        for (Vec<2>& p : pts) {
+            double const x = static_cast<double>(p[0])
+                           - static_cast<double>(center[0]);
+            double const y = static_cast<double>(p[1])
+                           - static_cast<double>(center[1]);
+            p[0] = static_cast<Real>(static_cast<double>(center[0]) + c*x - s*y);
+            p[1] = static_cast<Real>(static_cast<double>(center[1]) + s*x + c*y);
+        }
+    } else {
+        (void)axis;  // D == 1: no rotation exists.
+    }
+}
+
 // --- Probe array -----------------------------------------------------------
 //
 // Holds the resolved probe cells and one time series per probe.
@@ -112,13 +173,53 @@ struct ProbeArray {
     std::size_t                    clamped = 0;
     std::size_t                    duplicates = 0;
 
+    // --- Multilinear sampling (WL-INV-002) --------------------------------
+    //
+    // Nearest-cell sampling snaps each probe to a grid point up to
+    // dx*sqrt(D)/2 away -- 0.74 A at dx = 0.85 in 3D. Two orientations of
+    // the same structure therefore get sampled at systematically different
+    // offsets from the points they were meant to measure, which shows up as
+    // an orientation-dependent difference that has nothing to do with the
+    // structure. `interp` reads the field multilinearly at the exact
+    // requested position instead, so the sampling error no longer depends
+    // on where the probe happened to fall relative to the lattice.
+    bool                           interp = false;
+    std::vector<IVec<D>>           base;     // floor cell of each probe
+    std::vector<Vec<D>>            frac;     // fractional offset in [0,1)
+
     std::size_t size() const noexcept { return cells.size(); }
 
     // Append u(probe) for every probe. Call once per FDTD step.
     void record(Field<Real, D> const& u) {
-        for (std::size_t p = 0; p < cells.size(); ++p) {
-            series[p].push_back(u(cells[p]));
+        if (!interp) {
+            for (std::size_t p = 0; p < cells.size(); ++p) {
+                series[p].push_back(u(cells[p]));
+            }
+            return;
         }
+        for (std::size_t p = 0; p < base.size(); ++p) {
+            series[p].push_back(sample_multilinear(u, base[p], frac[p]));
+        }
+    }
+
+    // Multilinear interpolation over the 2^D corners of the base cell.
+    static Real sample_multilinear(Field<Real, D> const& u,
+                                   IVec<D> const& b, Vec<D> const& f) {
+        Accum acc{0};
+        std::size_t const corners = std::size_t{1} << static_cast<std::size_t>(D);
+        for (std::size_t m = 0; m < corners; ++m) {
+            Accum wgt{1};
+            IVec<D> idx = b;
+            for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+                bool const hi = ((m >> d) & 1u) != 0u;
+                wgt *= hi ? static_cast<Accum>(f[d])
+                          : (Accum{1} - static_cast<Accum>(f[d]));
+                if (hi) idx[d] = b[d] + 1;
+            }
+            if (wgt == Accum{0}) continue;
+            acc += wgt * static_cast<Accum>(u(idx));
+        }
+        return static_cast<Real>(acc);
     }
 };
 
@@ -126,11 +227,16 @@ struct ProbeArray {
 template <int D>
 inline ProbeArray<D> make_probe_array(Grid<D> const& grid, Vec<D> center,
                                       Real radius, std::size_t n,
-                                      Index steps_hint = 0) {
+                                      Index steps_hint = 0,
+                                      bool interp = false,
+                                      Real rotate_deg = Real{0},
+                                      Vec<3> rotate_axis = Vec<3>{0, 0, 1}) {
     ProbeArray<D> pa;
     pa.center = center;
     pa.radius = radius;
     pa.world  = probe_positions<D>(center, radius, n);
+    rotate_probe_positions<D>(pa.world, center, rotate_deg, rotate_axis);
+    pa.interp = interp;
     pa.cells.reserve(n);
 
     for (Vec<D> const& w : pa.world) {
@@ -148,6 +254,32 @@ inline ProbeArray<D> make_probe_array(Grid<D> const& grid, Vec<D> center,
         }
         if (moved) ++pa.clamped;
         pa.cells.push_back(idx);
+    }
+
+    if (interp) {
+        pa.base.reserve(n);
+        pa.frac.reserve(n);
+        for (Vec<D> const& w : pa.world) {
+            IVec<D> b{};
+            Vec<D>  f{};
+            for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+                double const g = static_cast<double>(
+                    (w[d] - grid.origin[d]) / grid.spacing[d]);
+                double fl = std::floor(g);
+                // Need b[d] and b[d]+1 both off the outermost ring.
+                double const lo = 1.0;
+                double const hi = static_cast<double>(grid.shape[d] - 3);
+                if (fl < lo) { fl = lo; }
+                if (fl > hi) { fl = hi; }
+                b[d] = static_cast<Index>(fl);
+                double t = g - fl;
+                if (t < 0.0) t = 0.0;
+                if (t > 1.0) t = 1.0;
+                f[d] = static_cast<Real>(t);
+            }
+            pa.base.push_back(b);
+            pa.frac.push_back(f);
+        }
     }
 
     // Count probes that collapsed onto an earlier cell — these duplicate a
