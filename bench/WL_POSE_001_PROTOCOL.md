@@ -1,0 +1,129 @@
+# WL-POSE-001 — pre-registered protocol
+
+**Written and committed BEFORE any result was generated.** Commit this file
+first; the numbers go in `RESULTS_WL_POSE_001.md`. Nothing below may be
+changed once results exist — if the design turns out flawed, that is
+recorded as a flaw, not edited away.
+
+Rationale for pre-registration: Phase 9.1 reported `AUC_R_E = 1.000` and
+Phase 9.7 showed it was ligand size. The defence against a repeat is to
+fix the metric, the direction and the pass mark in advance.
+
+## Question
+
+Does the wave response distinguish a **correct** ligand pose from an
+**incorrect** one, for the same molecule in the same receptor?
+
+This is the sharpest available test because rotating or translating a
+rigid ligand holds **atom count, elemental composition, internal
+conformation and molecular identity exactly constant**. Size — the
+confound that destroyed the Phase 9.1 result — cannot explain any signal.
+Only geometry varies.
+
+## Setup (fixed)
+
+* Receptor: `data/pdb/apo/1HXB_apo.pdb` (HIV-1 protease).
+* Ligand: `data/ligands/extracted/1HXB_ROC.pdb` (saquinavir), the pose
+  from **this receptor's own co-crystal**, so native coordinates are
+  meaningful here (measured 1.85 Å from the pocket centre).
+* Engine config, identical to the Phase 9.7 published runs:
+  `--nx/--ny/--nz 112 --dx 0.85 --steps 1200 --probes 26
+  --probe-radius 7.0 --probe-normalize --bands 16 --no-hydrogens
+  --grid-center 18.257,-0.023,11.416 --region 18.257,-0.023,11.416,7.0`
+* Apo reference run: identical, with no ligand.
+
+**Geometry is generated in Python**, which writes a perturbed ligand PDB;
+wavecli is then run with `--pose-mode keep`. Python therefore owns the
+ground-truth coordinates and RMSD cannot disagree with what was
+simulated. A cross-check subset re-runs the same perturbations through
+wavecli's own `--pose-rotate` / `--pose-translate` and requires the
+fingerprints to agree.
+
+## Pose sets
+
+RMSD is all-heavy-atom RMSD from the native pose, no realignment.
+
+1. **native** — unperturbed (1 pose).
+2. **rotation** — about the ligand centroid, θ ∈ {10, 20, 30, 45, 60, 90,
+   120, 150, 180}° about each of x, y, z (27 poses). Centroid fixed, so
+   the ligand stays in the pocket.
+3. **translation** — ±x, ±y, ±z by d ∈ {0.5, 1, 1.5, 2, 3, 4, 6, 8} Å
+   (48 poses). Large d walks the ligand out of the pocket and into the
+   protein, generating clashes.
+4. **random rigid** — 30 seeded random rotation+translation pairs
+   (seed fixed at 20261228), translation magnitude ≤ 6 Å.
+5. **replicates** — the native pose re-run at thread counts {1, 4, 12}
+   to establish the numerical noise floor (3 runs).
+
+Total: 109 wavecli runs plus 1 apo.
+
+## Metrics
+
+Wave metrics, from the fingerprint:
+
+* `R_E` — regional energy ratio (complex ÷ apo). **Primary.**
+* `cos_v2` — cosine similarity of the 26-probe normalized spectral
+  fingerprint to the **native** pose's fingerprint.
+* `anisotropy`, `entropy_norm`, `spectral_centroid_spread`.
+
+Classical baselines, computed in Python from coordinates alone, with no
+wave simulation:
+
+* `clash` — receptor/ligand heavy-atom pairs closer than 3.0 Å.
+* `contacts` — pairs within 4.5 Å.
+* `lj` — soft 12-6 steric sum over pairs within 8 Å.
+
+## Frozen analysis
+
+* **Primary test**: Spearman ρ between RMSD and `R_E` over all
+  non-replicate perturbed poses, two-sided, α = 0.05. The **sign is not
+  predicted** — whether packing raises or lowers regional energy is not
+  obvious a priori, so a one-sided claim would be fitted after the fact.
+  The sign will be reported as observed and labelled exploratory.
+* **Secondary test**: ρ between RMSD and `cos_v2`. Here the direction
+  **is** predicted: **negative** (more displacement → less similar
+  fingerprint). A positive result fails this test regardless of
+  magnitude.
+* **Rank test**: the rank of the native pose among all poses for each
+  metric, reported as-is.
+* **Baseline control**: partial Spearman of each wave metric against
+  RMSD, controlling for `clash` and `contacts`. Also the plain ρ between
+  each wave metric and `clash` / `contacts`.
+* **Rotation-only subset**: analysed separately. At small θ the contact
+  count barely moves, so signal there is the cleanest geometric evidence.
+* **Noise floor**: max spread across the three replicates. Any effect
+  smaller than this is noise, whatever its p-value.
+
+## Pass mark (frozen)
+
+The engine is **pose-sensitive** only if BOTH hold:
+
+1. |ρ| ≥ 0.5 with p < 0.05 between RMSD and at least one wave metric, and
+   the effect exceeds the replicate noise floor; **and**
+2. it survives the baseline control with |ρ_partial| ≥ 0.3 after
+   removing `clash` and `contacts`.
+
+Outcomes if it does not:
+
+* (1) holds, (2) fails → the wave score is **a steric-clash proxy**: it
+  works, but adds nothing over a contact count that costs no simulation.
+* (1) fails → **pose-insensitive** on this target.
+
+A pass on this test is *not* evidence of binding-affinity prediction. It
+would show only that the response depends on pocket geometry rather than
+on mass alone — a necessary condition, not a sufficient one.
+
+## Known limitations, stated in advance
+
+* **One receptor, one ligand.** Nothing here generalizes; it is a
+  mechanism test, not a benchmark.
+* **No docking baseline.** AutoDock Vina is not installed and cannot be
+  (no passwordless sudo in this environment), so "top Vina pose vs
+  lower-ranked Vina poses" from the review is **not** run. The
+  rigid-perturbation ladder substitutes for it, with the classical steric
+  scores as the comparison. This is a real gap, not a solved one.
+* **Rigid ligand.** No torsional relaxation, so large translations give
+  physically absurd clashed poses rather than what a docking program
+  would return.
+* **RMSD is a crude pose coordinate.** A 180° rotation of a roughly
+  symmetric arm can give a large RMSD with a similar shape footprint.
