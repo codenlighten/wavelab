@@ -32,6 +32,8 @@
 #include "fdtd/fdtd_cpu_omp.hpp"
 #include "medium/medium.hpp"
 
+#include "operator_probe.hpp"
+
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -43,54 +45,14 @@ namespace {
 
 using cpx = std::complex<double>;
 
+using wlop::apply_once;
+using wlop::extract_A;
+using wlop::make_grid;
+using wlop::pick_dt;
+
 constexpr Index  NCELL = 24;      // state dimension is 2 * NCELL
 constexpr double DX    = 1.0;
 constexpr double C0    = 1.0;
-
-Grid<1> make_grid(Index n) {
-    Grid<1> g;
-    g.shape   = IVec<1>{n};
-    g.spacing = Vec<1>{static_cast<Real>(DX)};
-    g.origin  = Vec<1>{Real{0}};
-    return g;
-}
-
-// dt as wavecli picks it: a fixed fraction of the CFL bound.
-Real pick_dt(Grid<1> const& g, Real cmax) {
-    return static_cast<Real>(0.4) * cfl_dt_max<1>(g, cmax);
-}
-
-// One step of the REAL stepper, as a map on the stacked state.
-std::vector<double> apply_once(Medium<1> const& med, Grid<1> const& g, Real dt,
-                               std::vector<double> const& x) {
-    auto const n = static_cast<std::size_t>(g.shape[0]);
-    FdtdCpuOmp<1> sim(g, med, dt);
-    for (std::size_t i = 0; i < n; ++i) {
-        sim.current_mut().data()[i]  = static_cast<Real>(x[i]);
-        sim.previous_mut().data()[i] = static_cast<Real>(x[n + i]);
-    }
-    sim.step();
-    std::vector<double> y(2 * n, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        y[i]     = static_cast<double>(sim.current().data()[i]);
-        y[n + i] = static_cast<double>(sim.previous().data()[i]);
-    }
-    return y;
-}
-
-// Columns of A, read off the implementation itself.
-std::vector<std::vector<double>> extract_A(Medium<1> const& med,
-                                           Grid<1> const& g, Real dt) {
-    auto const m = 2u * static_cast<std::size_t>(g.shape[0]);
-    std::vector<std::vector<double>> A(m, std::vector<double>(m, 0.0));
-    for (std::size_t j = 0; j < m; ++j) {
-        std::vector<double> e(m, 0.0);
-        e[j] = 1.0;
-        auto col = apply_once(med, g, dt, e);
-        for (std::size_t i = 0; i < m; ++i) A[i][j] = col[i];
-    }
-    return A;
-}
 
 // Dense complex solve, partial pivoting. Returns false if singular.
 bool solve(std::vector<std::vector<cpx>> M, std::vector<cpx> b,
