@@ -170,3 +170,37 @@ Reported on the rotation-invariant field integrals (`regional_energy`,
 Every hypothesis above is reported with its measured value and its frozen
 pass mark, whether it passed or failed, including H-INV-4 should it reveal
 a bug in code committed earlier in this branch.
+
+---
+
+## Amendment 1 — source frame, recorded before any run
+
+**Made before `bench/inv_experiment.py` was executed; no result from this
+experiment existed when it was written.** §3 and §2 were mutually
+inconsistent: §2 said rotations are applied jointly to "receptor, ligand and
+source", while §3 said only conditions B and C rotate the source. Settling it
+the other way changes what the design measures, so it has to be explicit.
+
+**Resolution: the source always co-rotates with the structure, in every
+condition.** The source is part of the physical configuration, not part of
+the measurement apparatus. Conditions therefore differ in the *probe frame
+and sampling only*:
+
+| Condition | structure | source | probes | sampling |
+|---|---|---|---|---|
+| A | rotated | rotated | **fixed** | nearest |
+| B | rotated | rotated | **co-rotated** | nearest |
+| C | rotated | rotated | **co-rotated** | multilinear |
+| D | rotated | rotated | **fixed** | multilinear |
+
+Rationale: with the source held fixed while the structure rotates, the
+difference A − B would mix the probe-placement artifact with a
+source-placement artifact, and neither §5's exact-symmetry test nor H-INV-2
+would mean what it claims. With the source co-rotated throughout, A − B is
+attributable to the probe array alone.
+
+This makes condition A differ from the published Phase 9.7 setup in two
+ways rather than one (co-rotated source, world-coordinate source position).
+The separate continuity check in §3 — condition A at dx = 0.85 with the
+original fixed corner source — is what ties the new numbers back to the
+published ones, and is reported alongside them.
