@@ -206,6 +206,8 @@ struct Args {
                                           // make the domain symmetric about it
     bool        cell_centred = false;      // resolve source/probes on the same
                                           // lattice the medium is splatted on
+    Real        band_f_min = 0.1_r;        // spectral binning window
+    Real        band_f_max = 10.0_r;
 };
 
 void print_usage() {
@@ -271,6 +273,11 @@ void print_usage() {
     std::puts("                   when comparing across --dx.");
     std::puts("  --probe-interp   sample probes multilinearly at their exact");
     std::puts("                   world position instead of the nearest cell.");
+    std::puts("  --band-range FMIN,FMAX  log-spaced band window in frequency");
+    std::puts("                   (default 0.1,10). The default is fixed while");
+    std::puts("                   the temporal Nyquist 1/(2*dt) moves with dx,");
+    std::puts("                   so bands above it are structurally zero, and");
+    std::puts("                   any source below FMIN is invisible.");
     std::puts("  --cell-centred   resolve the source and probes at CELL");
     std::puts("                   CENTRES, the same lattice the medium is");
     std::puts("                   splatted on. Without it they are resolved at");
@@ -368,6 +375,17 @@ std::optional<Args> parse_args(int argc, char** argv) {
         else if (s == "--probe-interp") { a.probe_interp = true; }
         else if (s == "--grid-center-node") { a.grid_center_node = true; }
         else if (s == "--cell-centred") { a.cell_centred = true; }
+        else if (s == "--band-range") {
+            char const* v = need("--band-range");
+            double lo = 0.0, hi = 0.0;
+            if (std::sscanf(v, "%lf,%lf", &lo, &hi) != 2 || lo <= 0.0 || hi <= lo) {
+                std::fprintf(stderr,
+                    "--band-range wants FMIN,FMAX with 0 < FMIN < FMAX\n");
+                std::exit(2);
+            }
+            a.band_f_min = static_cast<Real>(lo);
+            a.band_f_max = static_cast<Real>(hi);
+        }
         else if (s == "--dump-field")  { a.dump_field_path  = need("--dump-field"); }
         else if (s == "--dump-medium") { a.dump_medium_path = need("--dump-medium"); }
         else if (s == "--dump-probes") { a.dump_probes_path = need("--dump-probes"); }
@@ -1086,8 +1104,8 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     // Single probe: one length-`bands` vector, as in v1.
     // Multi-probe:  `bands` bins per probe, concatenated probe-major, plus
     //               the scale-free angular features.
-    Real const f_min = 0.1_r;
-    Real const f_max = 10.0_r;
+    Real const f_min = a.band_f_min;
+    Real const f_max = a.band_f_max;
     std::size_t const nbands = a.bands;
 
     // Log-bin center frequencies — one block, reused per probe.
@@ -1223,6 +1241,9 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
         static_cast<double>(a.nx) * static_cast<double>(a.dx));
     fp.meta["probe_sampling"]  = a.probe_interp ? "multilinear" : "nearest";
     fp.meta["grid_convention"] = a.cell_centred ? "cell_centred" : "node";
+    fp.meta["band_f_min"]      = std::to_string(static_cast<double>(a.band_f_min));
+    fp.meta["band_f_max"]      = std::to_string(static_cast<double>(a.band_f_max));
+    fp.meta["nyquist_time"]    = std::to_string(0.5 / static_cast<double>(dt));
     fp.meta["probe_rotate_deg"] = std::to_string(
         static_cast<double>(a.probe_rotate_deg));
     fp.meta["real_bytes"]      = std::to_string(sizeof(Real));
