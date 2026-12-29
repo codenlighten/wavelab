@@ -25,7 +25,8 @@ any AUC in this repo:
 - [`bench/RESULTS_PHASE9_ANGULAR.md`](bench/RESULTS_PHASE9_ANGULAR.md) — multi-probe angular fingerprints, and the size-matched control test
 - [`bench/RESULTS_PHASE9_DAMPING.md`](bench/RESULTS_PHASE9_DAMPING.md) — damped-wave stability: why a CFL check that ignores damping is not sufficient
 - [`bench/RESULTS_PHASE9_POSE.md`](bench/RESULTS_PHASE9_POSE.md) — pose handling: the four placement modes, and what centering costs
-- [`bench/RESULTS_WL_POSE_001.md`](bench/RESULTS_WL_POSE_001.md) — **WL-POSE-001**: translation sensitivity is real and controlled; rotation is mesh-confounded; no information beyond classical steric descriptors
+- [`bench/RESULTS_WL_POSE_001.md`](bench/RESULTS_WL_POSE_001.md) — **WL-POSE-001**: translation sensitivity is real and controlled; rotation is confounded (cause identified in WL-INV-002, not the mesh); no information beyond classical steric descriptors
+- [`bench/RESULTS_WL_INV_002.md`](bench/RESULTS_WL_INV_002.md) — **WL-INV-002**: the rotation artifact was the probe array never rotating with the structure, not the mesh — and the source frequency is above what the grid can propagate at every spacing tested
 
 Report any new feature's rank correlation with atom count alongside its
 AUC, and an exact p-value from `bench/permutation_test.py`; on current
