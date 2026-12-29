@@ -23,6 +23,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_pose.cpp
     unit/test_probe_transform.cpp
     unit/test_grid_convention.cpp
+    unit/test_operator_identity.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp
