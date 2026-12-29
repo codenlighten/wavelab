@@ -230,7 +230,8 @@ inline ProbeArray<D> make_probe_array(Grid<D> const& grid, Vec<D> center,
                                       Index steps_hint = 0,
                                       bool interp = false,
                                       Real rotate_deg = Real{0},
-                                      Vec<3> rotate_axis = Vec<3>{0, 0, 1}) {
+                                      Vec<3> rotate_axis = Vec<3>{0, 0, 1},
+                                      bool cell_centred = false) {
     ProbeArray<D> pa;
     pa.center = center;
     pa.radius = radius;
@@ -243,8 +244,16 @@ inline ProbeArray<D> make_probe_array(Grid<D> const& grid, Vec<D> center,
         IVec<D> idx{};
         bool moved = false;
         for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
-            Index c = static_cast<Index>(std::lround(
-                static_cast<double>((w[d] - grid.origin[d]) / grid.spacing[d])));
+            // The medium is splatted at CELL CENTRES, origin + (i+0.5)*h
+            // (see Grid::cell_center and splat_density). Resolving a probe
+            // as round((w-origin)/h) therefore places it half a cell off the
+            // medium it is supposed to be measuring -- 0.425 A per axis at
+            // h = 0.85. cell_centred subtracts that half cell so probe and
+            // medium share one lattice.
+            double g = static_cast<double>((w[d] - grid.origin[d])
+                                           / grid.spacing[d]);
+            if (cell_centred) g -= 0.5;
+            Index c = static_cast<Index>(std::lround(g));
             // Keep off the outermost ring: central differences need i±1.
             Index const lo = 1;
             Index const hi = grid.shape[d] - 2;
@@ -256,6 +265,7 @@ inline ProbeArray<D> make_probe_array(Grid<D> const& grid, Vec<D> center,
         pa.cells.push_back(idx);
     }
 
+    bool const interp_cell_centred = cell_centred;
     if (interp) {
         pa.base.reserve(n);
         pa.frac.reserve(n);
@@ -263,8 +273,9 @@ inline ProbeArray<D> make_probe_array(Grid<D> const& grid, Vec<D> center,
             IVec<D> b{};
             Vec<D>  f{};
             for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
-                double const g = static_cast<double>(
+                double g = static_cast<double>(
                     (w[d] - grid.origin[d]) / grid.spacing[d]);
+                if (interp_cell_centred) g -= 0.5;
                 double fl = std::floor(g);
                 // Need b[d] and b[d]+1 both off the outermost ring.
                 double const lo = 1.0;

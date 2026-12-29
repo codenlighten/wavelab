@@ -72,8 +72,10 @@
 #include "source/gaussian_pulse.hpp"
 #include "source/harmonic.hpp"
 
+#include <functional>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -195,6 +197,15 @@ struct Args {
     bool        probe_interp = false;    // multilinear instead of nearest cell
     Real        probe_rotate_deg = 0.0_r;
     Vec<3>      probe_rotate_axis{0.0_r, 0.0_r, 1.0_r};
+
+    // WL-POSE-002 / WL-SPEC-001 instrumentation.
+    std::string dump_field_path;     // final u(x) as raw little-endian Real
+    std::string dump_probes_path;    // raw probe time series + source signal
+    std::string dump_medium_path;    // c(x) as raw Real binary
+    bool        grid_center_node = false;  // put --grid-center ON a node and
+                                          // make the domain symmetric about it
+    bool        cell_centred = false;      // resolve source/probes on the same
+                                          // lattice the medium is splatted on
 };
 
 void print_usage() {
@@ -260,6 +271,23 @@ void print_usage() {
     std::puts("                   when comparing across --dx.");
     std::puts("  --probe-interp   sample probes multilinearly at their exact");
     std::puts("                   world position instead of the nearest cell.");
+    std::puts("  --cell-centred   resolve the source and probes at CELL");
+    std::puts("                   CENTRES, the same lattice the medium is");
+    std::puts("                   splatted on. Without it they are resolved at");
+    std::puts("                   nodes and sit half a cell off the medium.");
+    std::puts("  --grid-center-node  place --grid-center exactly on a grid");
+    std::puts("                   node AND make the domain symmetric about it.");
+    std::puts("                   Requires an odd --nx/--ny/--nz. The default");
+    std::puts("                   origin cannot do both at once, which breaks");
+    std::puts("                   exact 90/180 lattice symmetry.");
+    std::puts("  --dump-medium F  write c(x) as raw Real binary, to test whether");
+    std::puts("                   atom splatting is rotation-equivariant on its");
+    std::puts("                   own, separately from wave propagation.");
+    std::puts("  --dump-field F   write the final u(x) as raw Real binary, for");
+    std::puts("                   direct field-equivariance tests.");
+    std::puts("  --dump-probes F  write raw probe time series and the injected");
+    std::puts("                   source signal, so alternative fingerprints can");
+    std::puts("                   be derived without rerunning the simulation.");
     std::puts("  --probe-rotate DEG[,AX,AY,AZ]  rotate the probe array about");
     std::puts("                   the focus point (default axis z). Use to");
     std::puts("                   co-rotate probes with a rotated structure.");
@@ -338,6 +366,11 @@ std::optional<Args> parse_args(int argc, char** argv) {
             a.pml_cells = static_cast<Index>(v);
         }
         else if (s == "--probe-interp") { a.probe_interp = true; }
+        else if (s == "--grid-center-node") { a.grid_center_node = true; }
+        else if (s == "--cell-centred") { a.cell_centred = true; }
+        else if (s == "--dump-field")  { a.dump_field_path  = need("--dump-field"); }
+        else if (s == "--dump-medium") { a.dump_medium_path = need("--dump-medium"); }
+        else if (s == "--dump-probes") { a.dump_probes_path = need("--dump-probes"); }
         else if (s == "--probe-rotate") {
             char const* v = need("--probe-rotate");
             double deg = 0.0, ax = 0.0, ay = 0.0, az = 1.0;
@@ -637,8 +670,9 @@ IVec<D> resolve_source(Args const& a, Grid<D> const& grid) {
     if (!a.source_at_set) return default_source_loc<D>(a);
     IVec<D> idx{};
     for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
-        Index c = static_cast<Index>(std::round(
-            (a.source_at[d] - grid.origin[d]) / grid.spacing[d]));
+        Real g = (a.source_at[d] - grid.origin[d]) / grid.spacing[d];
+        if (a.cell_centred) g -= 0.5_r;
+        Index c = static_cast<Index>(std::round(g));
         if (c < 0) c = 0;
         if (c >= grid.shape[d]) c = grid.shape[d] - 1;
         idx[d] = c;
@@ -719,8 +753,33 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     if (a.grid_center_set) {
         for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
             Index const n = (d == 0) ? a.nx : (d == 1) ? a.ny : a.nz;
-            origin[d] = a.grid_center[d]
-                      - 0.5_r * static_cast<Real>(n) * a.dx;
+            if (a.grid_center_node) {
+                // Centre lands on node floor(n/2) and, for odd n, the cell
+                // offsets run -(n-1)/2 .. +(n-1)/2 -- exactly symmetric. The
+                // default below puts the centre on a node only for even n,
+                // and then the offsets run -n/2 .. n/2-1, asymmetric by one
+                // cell, so a 90/180 degree rotation about the centre is NOT
+                // a symmetry of the discrete domain.
+                origin[d] = a.grid_center[d]
+                          - static_cast<Real>(n / 2) * a.dx;
+            } else {
+                origin[d] = a.grid_center[d]
+                          - 0.5_r * static_cast<Real>(n) * a.dx;
+            }
+        }
+        if (a.grid_center_node) {
+            bool odd = true;
+            for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+                Index const n = (d == 0) ? a.nx : (d == 1) ? a.ny : a.nz;
+                if (n % 2 == 0) odd = false;
+            }
+            if (!odd) {
+                std::fprintf(stderr,
+                    "warning: --grid-center-node with an EVEN grid size still "
+                    "leaves the domain asymmetric about the centre by one "
+                    "cell; use an odd --nx/--ny/--nz for exact 90/180 degree "
+                    "lattice symmetry.\n");
+            }
         }
     }
     Grid<D> grid = make_grid<D>(a, origin);
@@ -753,6 +812,72 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     apply_pml(medium, PmlSpec{pml_cells, /*alpha_max_factor=*/2.0_r,
                               /*polynomial_order=*/3});
 
+    if (!a.dump_medium_path.empty()) {
+        std::FILE* f = std::fopen(a.dump_medium_path.c_str(), "wb");
+        if (!f) {
+            std::fprintf(stderr, "cannot open --dump-medium path '%s'\n",
+                         a.dump_medium_path.c_str());
+            return 1;
+        }
+        char const magic[8] = {'W','L','F','I','E','L','D','1'};
+        std::fwrite(magic, 1, 8, f);
+        std::uint32_t const rb = static_cast<std::uint32_t>(sizeof(Real));
+        std::uint32_t const dd = static_cast<std::uint32_t>(D);
+        std::fwrite(&rb, sizeof rb, 1, f);
+        std::fwrite(&dd, sizeof dd, 1, f);
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+            std::uint32_t const n = static_cast<std::uint32_t>(grid.shape[d]);
+            std::fwrite(&n, sizeof n, 1, f);
+        }
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+            double const o = static_cast<double>(grid.origin[d]);
+            std::fwrite(&o, sizeof o, 1, f);
+        }
+        double const h = static_cast<double>(a.dx);
+        std::fwrite(&h, sizeof h, 1, f);
+        std::fwrite(medium.c.data(), sizeof(Real),
+                    static_cast<std::size_t>(medium.c.size()), f);
+        std::fclose(f);
+    }
+
+    // --- Local wave-speed statistics (WL-POSE-002) ------------------------
+    //
+    // Points per wavelength is NOT a property of the background medium. The
+    // synthetic molecular medium slows the wave: n(x) = n0 + beta_rho*rho,
+    // clipped at n_max, and c(x) = c0/n(x). So the LOCAL resolution is
+    //
+    //     N_lambda(x) = c(x) / (f * dx)
+    //
+    // and the figure that matters is its minimum over the region the wave
+    // actually has to resolve -- not c0/(f*dx). Quoting the background
+    // number alone overstates the resolution by exactly n_max in the worst
+    // case. Measured here over the interior, excluding the absorbing layer,
+    // where no measurement is taken anyway.
+    double c_min_i = 1e300, c_max_i = -1e300, c_sum_i = 0.0;
+    std::size_t c_n_i = 0;
+    std::vector<double> c_samples;
+    {
+        auto const& cf = medium.c;
+        IVec<D> idx{};
+        std::function<void(std::size_t)> walk = [&](std::size_t d) {
+            if (d == static_cast<std::size_t>(D)) {
+                double const v = static_cast<double>(cf(idx));
+                if (v < c_min_i) c_min_i = v;
+                if (v > c_max_i) c_max_i = v;
+                c_sum_i += v;
+                ++c_n_i;
+                c_samples.push_back(v);
+                return;
+            }
+            for (Index i = pml_cells; i <= grid.shape[d] - 1 - pml_cells; ++i) {
+                idx[d] = i;
+                walk(d + 1);
+            }
+        };
+        walk(0);
+        std::sort(c_samples.begin(), c_samples.end());
+    }
+
     Real const dt = 0.4_r * cfl_dt_max<D>(grid, c0);
     FdtdCpuOmp<D> sim(grid, std::move(medium), dt);
     sim.set_boundary(make_dirichlet<D>());
@@ -782,7 +907,8 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
         probe_array = make_probe_array<D>(grid, focus, probe_r, a.probes_n,
                                           a.steps, a.probe_interp,
                                           a.probe_rotate_deg,
-                                          a.probe_rotate_axis);
+                                          a.probe_rotate_axis,
+                                          a.cell_centred);
     } else {
         series.reserve(static_cast<std::size_t>(a.steps));
     }
@@ -835,10 +961,86 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
         }
     }
 
+    // The excitation actually injected, sampled every step. Needed to
+    // normalize the measured response by the source spectrum: without it a
+    // probe spectrum conflates what the structure did with what the source
+    // happened to put in.
+    std::vector<Real> source_signal;
+    source_signal.reserve(static_cast<std::size_t>(a.steps));
+    {
+        Real const omega = static_cast<Real>(2.0 * 3.14159265358979323846)
+                         * a.freq;
+        for (Index st = 0; st < a.steps; ++st) {
+            Real const t = static_cast<Real>(st) * dt;
+            source_signal.push_back(a.pulse_source ? Real{0}
+                                            : std::sin(omega * t));
+        }
+    }
+
     for (Index s = 0; s < a.steps; ++s) {
         sim.step();
         if (multi) probe_array.record(sim.current());
         else       probe_record<D>(sim.current(), probe, series);
+    }
+
+    // --- Raw dumps (WL-POSE-002 / WL-SPEC-001) ----------------------------
+    //
+    // Retaining the raw series means alternative fingerprints -- complex
+    // spectra, phase, source-normalized transfer, other binnings -- can be
+    // evaluated later without rerunning the simulation. The committed
+    // fingerprint is a lossy projection of this.
+    if (!a.dump_probes_path.empty() && multi) {
+        std::FILE* f = std::fopen(a.dump_probes_path.c_str(), "wb");
+        if (!f) {
+            std::fprintf(stderr, "cannot open --dump-probes path '%s'\n",
+                         a.dump_probes_path.c_str());
+            return 1;
+        }
+        // Header: magic, sizeof(Real), n_probes, n_steps, dt.
+        char const magic[8] = {'W','L','P','R','O','B','E','1'};
+        std::fwrite(magic, 1, 8, f);
+        std::uint32_t const rb = static_cast<std::uint32_t>(sizeof(Real));
+        std::uint32_t const np = static_cast<std::uint32_t>(probe_array.size());
+        std::uint32_t const ns = static_cast<std::uint32_t>(a.steps);
+        double const dtd = static_cast<double>(dt);
+        std::fwrite(&rb, sizeof rb, 1, f);
+        std::fwrite(&np, sizeof np, 1, f);
+        std::fwrite(&ns, sizeof ns, 1, f);
+        std::fwrite(&dtd, sizeof dtd, 1, f);
+        for (std::size_t pi = 0; pi < probe_array.size(); ++pi) {
+            std::fwrite(probe_array.series[pi].data(), sizeof(Real),
+                        probe_array.series[pi].size(), f);
+        }
+        std::fwrite(source_signal.data(), sizeof(Real),
+                    source_signal.size(), f);
+        std::fclose(f);
+    }
+    if (!a.dump_field_path.empty()) {
+        std::FILE* f = std::fopen(a.dump_field_path.c_str(), "wb");
+        if (!f) {
+            std::fprintf(stderr, "cannot open --dump-field path '%s'\n",
+                         a.dump_field_path.c_str());
+            return 1;
+        }
+        char const magic[8] = {'W','L','F','I','E','L','D','1'};
+        std::fwrite(magic, 1, 8, f);
+        std::uint32_t const rb = static_cast<std::uint32_t>(sizeof(Real));
+        std::uint32_t const dd = static_cast<std::uint32_t>(D);
+        std::fwrite(&rb, sizeof rb, 1, f);
+        std::fwrite(&dd, sizeof dd, 1, f);
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+            std::uint32_t const n = static_cast<std::uint32_t>(grid.shape[d]);
+            std::fwrite(&n, sizeof n, 1, f);
+        }
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+            double const o = static_cast<double>(grid.origin[d]);
+            std::fwrite(&o, sizeof o, 1, f);
+        }
+        double const h = static_cast<double>(a.dx);
+        std::fwrite(&h, sizeof h, 1, f);
+        std::fwrite(sim.current().data(), sizeof(Real),
+                    static_cast<std::size_t>(sim.current().size()), f);
+        std::fclose(f);
     }
 
     Fingerprint fp;
@@ -1020,9 +1222,30 @@ int run_pipeline(Args const& a, MolecularScene<D> scene,
     fp.meta["domain_A"]        = std::to_string(
         static_cast<double>(a.nx) * static_cast<double>(a.dx));
     fp.meta["probe_sampling"]  = a.probe_interp ? "multilinear" : "nearest";
+    fp.meta["grid_convention"] = a.cell_centred ? "cell_centred" : "node";
     fp.meta["probe_rotate_deg"] = std::to_string(
         static_cast<double>(a.probe_rotate_deg));
     fp.meta["real_bytes"]      = std::to_string(sizeof(Real));
+    if (c_n_i > 0) {
+        auto pct = [&](double q) {
+            std::size_t i = static_cast<std::size_t>(
+                q * static_cast<double>(c_samples.size() - 1));
+            return c_samples[i];
+        };
+        double const dxd = static_cast<double>(a.dx);
+        double const fd  = static_cast<double>(a.freq);
+        fp.meta["c_min_interior"]  = std::to_string(c_min_i);
+        fp.meta["c_max_interior"]  = std::to_string(c_max_i);
+        fp.meta["c_mean_interior"] = std::to_string(c_sum_i / static_cast<double>(c_n_i));
+        fp.meta["c_p01_interior"]  = std::to_string(pct(0.01));
+        fp.meta["c_p50_interior"]  = std::to_string(pct(0.50));
+        // Points per wavelength: background, worst-case local, and 1st pct.
+        if (fd > 0.0 && dxd > 0.0) {
+            fp.meta["ppw_background"] = std::to_string(static_cast<double>(c0) / (fd * dxd));
+            fp.meta["ppw_min_local"]  = std::to_string(c_min_i / (fd * dxd));
+            fp.meta["ppw_p01_local"]  = std::to_string(pct(0.01) / (fd * dxd));
+        }
+    }
     fp.meta["bands_per_probe"] = std::to_string(nbands);
     if (multi) {
         fp.meta["probe_radius_A"] = std::to_string(static_cast<double>(probe_r));

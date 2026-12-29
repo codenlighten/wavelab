@@ -160,11 +160,13 @@ The field integrals that carry real magnitude *are* invariant at exactly
 | `angular_entropy` | 3.128211e+00 | 3.129401e+00 | **3.8e-4** |
 | `regional_energy` | 6.953641e-06 | 8.251096e-06 | 1.9e-1 |
 
-So the discrete problem *is* essentially invariant under the exact lattice
-symmetry, to ~1e-4 — consistent with float32 round-off over 1200 steps plus
-the 0.0005 Å rounding in the intermediate PDB files. **Cause C4 is ruled
-out.** Reported as a failure anyway, because that is what the frozen
-criterion says and the criterion was mine.
+Reported as a failure anyway, because that is what the frozen criterion says
+and the criterion was mine.
+
+> **This section's original conclusion — "cause C4 is ruled out" — was
+> wrong.** Inferring field equivariance from aggregated scalars is not
+> sound: two different fields can produce nearly identical global sums. The
+> direct test is in § "Addendum", and C4 is **confirmed**.
 
 ### H-INV-5 (precision) — **PASS**
 
@@ -282,7 +284,7 @@ anything orientation-specific.
 | C1 mesh anisotropy | **Not demonstrated.** Artifact flat in dx (slope 0.185). |
 | C2 measurement placement | **Confirmed, dominant.** ≈60% of the artifact; fixed by `--probe-rotate`. |
 | C3 probe sampling phase | **Confirmed, minor.** 1–15%; fixed by `--probe-interp`. |
-| C4 coordinate-mapping bug | **Ruled out.** Field invariant to ~1e-4 under exact lattice symmetry. |
+| C4 coordinate-mapping bug | **CONFIRMED** (see Addendum). Source and probes are resolved on a lattice half a cell off the medium's. Direct field test: 1.2% non-equivariance, falling to 3e-7 once the lattices agree. |
 | **C5 unresolvable spectral content** *(new)* | **Confirmed, governing.** Driven frequency non-propagating at every dx; 98% of measured power is switch-on transient. |
 
 ---
@@ -300,9 +302,10 @@ any orientation claim is made. **Not done here.**
 **Does not** validate the engine's spectral fingerprints as frequency-domain
 measurements. They are measurements of a transient, in ~4 usable bands.
 
-**Does** establish that single vs double precision is irrelevant, that there
-is no coordinate-mapping defect, and that the probe array's lab-frame
-placement was a genuine and now-fixed methodological error.
+**Does** establish that single vs double precision is irrelevant, that the
+probe array's lab-frame placement was a genuine and now-fixed methodological
+error, and — per the Addendum — that there *is* a coordinate-mapping defect,
+in source and probe resolution rather than in splatting.
 
 ## Outstanding
 
@@ -317,3 +320,174 @@ placement was a genuine and now-fixed methodological error.
 - Unchanged from WL-POSE-001: H4 generalization, Vina baseline,
   symmetry-corrected RMSD, phase preservation, cross-entry receptor
   alignment, heterogeneous-media and CUDA checks on the damping guard.
+
+
+---
+
+# Addendum — direct field equivariance, and a real coordinate-mapping defect
+
+H-INV-4 above inferred equivariance from `total_energy` and `focus_score`.
+That inference was challenged on the grounds that two different fields can
+agree on global scalars, and the challenge was correct. This addendum tests
+the field itself:
+
+    eps_R = || u_R - P_R u ||_2 / max(|| u ||_2, eps)
+
+over the interior, with `P_R` the exact index permutation for an exact
+cubic-lattice symmetry. Scripts: `bench/field_equivariance.py` (wave field)
+and `bench/medium_equivariance.py` (medium only).
+
+Note that a 90° or 180° rotation about this pocket centre is *exactly*
+representable in the `%8.3f` PDB fields (x' = 18.234 - y and so on), so the
+intermediate geometry files contribute no error at all to these numbers.
+
+## What the direct test found
+
+| configuration | eps_R (z090) | reading |
+|---|---:|---|
+| as published, float | 1.189e-2 | not round-off |
+| as published, **double** | 1.222e-2 | **not round-off** — round-off would have vanished |
+| symmetric domain (odd n, node-centred origin) | 1.188e-2 | the domain off-by-one is not the cause |
+| **lattices unified** (`--cell-centred`, half-integer source offset) | **4.8e-7** | round-off; equivariance restored |
+
+1.2% survived a double-precision build unchanged. That ruled out arithmetic
+and left a structural cause.
+
+## The defect
+
+**wavelab uses two incompatible grid conventions.**
+
+- `splat_density` evaluates each atom's Gaussian at **cell centres**,
+  `origin + (i + 0.5)*h` — consistent with `Grid::cell_center`. The medium,
+  and therefore the physics, lives on this lattice.
+- `make_probe_array` and `resolve_source` resolved a world position with
+  `round((w - origin)/h)`, which treats cell `i` as sitting at
+  `origin + i*h` — the **node** lattice.
+
+The two differ by half a cell in every axis: **0.425 Å per axis at
+dx = 0.85, 0.736 Å along the 3D diagonal.** Consequences:
+
+1. Every probe sampled the field half a cell away from the medium feature it
+   was meant to measure. At a probe radius of 7 Å that is a ~10% radial
+   error, systematic rather than random, and it applies to every Phase 8/9
+   measurement.
+2. An exactly rotated world position resolves to a cell that is *not* the
+   exact rotation of the original cell — off by one. Exact lattice symmetry
+   was therefore structurally unattainable, which is what the 1.2% measures.
+3. `--probe-interp` was correcting sub-cell sampling while this systematic
+   half-cell offset remained underneath it.
+
+A related subtlety: on a cell-centred lattice the representable offsets from
+the grid centre are *half*-integer multiples of dx. The WL-INV-002 runs
+snapped the source to a whole number of cells — a node-convention habit — so
+even with the lattices unified the source had to be re-snapped to
+`(p + 0.5)*dx` before the rotation could map it exactly. Both corrections
+are needed; either alone leaves the artifact.
+
+## Isolating it
+
+Splatting itself is clean. With the medium dumped and compared directly:
+
+| medium test | eps_R (z090) | max abs delta c |
+|---|---:|---:|
+| receptor + ligand | 2.02e-8 | 5.96e-7 |
+| ligand only (49 atoms, fully interior) | 2.02e-8 | 5.96e-7 |
+
+One float ulp. The Gaussian splat is exactly rotation-equivariant, and
+boundary clipping of the receptor is not a factor.
+
+**An earlier run of that same medium test reported eps_R = 2.4e-2 to 3.9e-2
+and appeared to find a splatting defect. That was my error**: the test used
+the node-centred permutation `i -> n - j`, while the medium is sampled at
+cell centres where the correct map is `i -> (n-1) - j`. A one-cell error in
+the comparison manufactured the asymmetry it seemed to detect. The
+misdirection was itself diagnostic — working out why the permutation was
+wrong is what located the real defect — but the intermediate claim was
+false and is recorded here as such.
+
+## Status of the fix
+
+`--cell-centred` puts the source and probes on the medium's lattice. It is
+**opt-in, and off by default**, so no previously published number silently
+changes; the correct default is a separate decision from diagnosing the bug.
+Four regression tests in `tests/unit/test_grid_convention.cpp` pin the
+behaviour, including the exact index permutation on the medium's lattice.
+
+**Any future pose or orientation experiment should run with
+`--cell-centred`.** Without it the measurement apparatus is half a cell away
+from the thing being measured.
+
+---
+
+# Addendum 2 — local points per wavelength
+
+The main text quoted points per wavelength in the **background** medium.
+That overstates the resolution, because the synthetic medium slows the wave:
+`n(x) = n0 + beta_rho*rho(x)` clipped at `n_max`, and `c(x) = c0/n(x)`, so
+the figure that matters is
+
+    N_lambda(x) = c(x) / (f * dx)
+
+evaluated where the wave actually has to resolve something — not `c0/(f*dx)`.
+
+`wavecli` now records the interior wave-speed distribution and both figures
+(`c_min_interior`, `c_p01_interior`, `ppw_background`, `ppw_min_local`,
+`ppw_p01_local`). Measured for 1HXB + ROC at dx = 0.85, `--beta-rho 0.3`:
+
+| quantity | value |
+|---|---|
+| `c_min_interior` | 0.350 |
+| `c_p01_interior` | 0.403 |
+| `c_p50_interior` | 1.000 |
+| effective `n_max` reached | **2.856** (the clip is 5.0) |
+
+So the local wavelength is up to **2.86× shorter** than the background one.
+The median is 1.000 — the molecule occupies a minority of the interior — but
+resolution is governed by the minimum, not the median.
+
+**This refutes the frequency figure proposed at the end of WL-INV-002.**
+That write-up suggested f ≈ 0.118 on the grounds that it gives ~10 cells per
+wavelength at dx = 0.85. In the background medium it does. Locally it gives
+
+| | points per wavelength |
+|---|---|
+| background | 9.97 |
+| **minimum local** | **3.49** |
+| 1st percentile local | 4.02 |
+
+3.5 cells per local wavelength is not resolved. The proposal was wrong by
+the factor 2.86, and the correction is to pick `f` from `c_min`, not `c0`.
+
+## Frequency ladder on local wavelength
+
+`f = c_min / (N_local * dx)`, with `c_min = 0.350` and dx = 0.85:
+
+| target N_local | f | λ background (Å) | λ local (Å) | background ppw |
+|---:|---:|---:|---:|---:|
+| 2 | 0.2059 | 4.9 | 1.7 | 5.7 |
+| 4 | 0.1030 | 9.7 | 3.4 | 11.4 |
+| 6 | 0.0686 | 14.6 | 5.1 | 17.1 |
+| 8 | 0.0515 | 19.4 | 6.8 | 22.9 |
+| 10 | 0.0412 | 24.3 | 8.5 | 28.6 |
+| 20 | 0.0206 | 48.6 | 17.0 | 57.1 |
+
+## The tension this exposes
+
+Resolution and structural sensitivity pull in opposite directions at this
+spacing:
+
+- To get 10 cells per *local* wavelength, λ_local must be ≥ 8.5 Å, which
+  forces λ_background ≥ 24.3 Å.
+- A 24 Å wave is **larger than the ligand** (ROC spans ~15 Å). That is the
+  long-wavelength regime, where scattering responds mainly to gross volume
+  and far less to shape — which is precisely the size-dominance failure
+  Phase 9.7 already diagnosed.
+
+At dx = 0.85 these two requirements meet exactly at the boundary, with no
+margin: λ_local = 8.5 Å is simultaneously the shortest resolvable local
+wavelength and roughly the ligand's own cross-section. Buying margin on both
+sides requires a finer grid, not a different frequency.
+
+Any claim that a given excitation is "resolved" should quote
+`ppw_min_local`, and state `beta_rho` and the effective `n_max` with it,
+since both move the number.
