@@ -5,6 +5,28 @@ include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
 
 # ------------------------------------------------------------------
+# CMake 4 compatibility for third-party dependencies.
+#
+# CMake 4 removed compatibility with cmake_minimum_required(VERSION < 3.5).
+# Several pinned dependencies -- doctest v2.4.11 among them -- still declare
+# an older minimum, so configuring fails outright on CMake 4 with:
+#
+#   CMake Error at build/_deps/doctest-src/CMakeLists.txt:1
+#   (cmake_minimum_required)
+#
+# This is not a CI-only problem: it breaks the build for anyone on a current
+# CMake. Found by the CI job added in this branch (runner had CMake 4.5.1
+# against 3.28 locally, which is exactly the portability gap CI exists to
+# expose). Setting the documented escape hatch rather than pinning every
+# contributor to an old CMake; it applies to the fetched dependencies, and
+# wavelab's own CMakeLists already requires 3.24.
+# ------------------------------------------------------------------
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.0 AND NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING
+        "Minimum policy version for third-party deps that predate CMake 4")
+endif()
+
+# ------------------------------------------------------------------
 # doctest (testing) — header-only, single file
 # ------------------------------------------------------------------
 if(WAVELAB_BUILD_TESTS)
