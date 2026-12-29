@@ -1,0 +1,90 @@
+============================================================================
+WL-POSE-002 -- Resolved Geometric Interrogation
+============================================================================
+runs: 63/63  complete=True
+validity: PASS (0 problem runs)
+
+--- 1 - cos, signal (ligand rotated alone) --------------------------------
+  freq        N_loc     th=15       th=45       th=90       th=180   
+  2.00000    None    2.2800e-02  2.4171e-02  2.1298e-02  3.1144e-02
+  0.20594       2    4.0527e-02  4.4422e-02  9.5413e-02  6.7286e-02
+  0.10297       4    2.1538e-02  3.2875e-02  3.9078e-02  3.5664e-02
+  0.06865       6    1.0613e-02  4.4332e-02  4.1519e-02  3.3953e-02
+  0.05148       8    5.3275e-03  2.9550e-02  4.6402e-02  4.1322e-02
+  0.04119      10    2.4067e-02  3.7911e-02  6.0099e-02  5.6302e-02
+  0.02059      20    1.3453e-03  7.3714e-03  1.1061e-02  6.7719e-03
+
+--- 1 - cos, artifact (whole configuration rotated) -----------------------
+  freq        N_loc     th=15       th=45       th=90       th=180   
+  2.00000    None    3.4449e-02  3.1038e-02  9.1544e-11  1.5571e-10
+  0.20594       2    6.8271e-02  7.3812e-02  1.0078e-10  1.5670e-10
+  0.10297       4    1.5871e-02  1.8296e-02  9.9416e-11  1.0857e-10
+  0.06865       6    1.1028e-03  3.2009e-03  2.7616e-12  3.4578e-12
+  0.05148       8    1.1318e-03  1.5136e-03  5.2095e-12  9.5581e-12
+  0.04119      10    3.6602e-03  9.0379e-03  4.0919e-12  3.0891e-12
+  0.02059      20    3.9759e-03  4.3496e-03  7.8337e-13  1.3010e-12
+
+--- SAR = signal / artifact   (>1 means the signal exceeds the artifact) ---
+  freq        N_loc     th=15       th=45       th=90       th=180      min
+  2.00000    None    0.662      0.779      232655383.310  200017909.632  0.662
+  0.20594       2    0.594      0.602      946776932.913  429405529.333  0.594
+  0.10297       4    1.357      1.797      393073927.797  328499027.924  1.357
+  0.06865       6    9.624      13.850     15034750549.872  9819242137.871  9.624
+  0.05148       8    4.707      19.523     8907187692.817  4323178681.371  4.707
+  0.04119      10    6.575      4.195      14687168509.732  18226096806.055  4.195
+  0.02059      20    0.338      1.695      14119344724.915  5205335710.418  0.338
+
+--- Hypotheses ------------------------------------------------------------
+H1 (SAR > 1 at every angle, for some N_local >= 8):
+    N08 (N_local=8): min SAR = 4.707
+    N10 (N_local=10): min SAR = 4.195
+    -> PASS
+
+H2 (resolved beats legacy f=2.0 at theta=90):
+    legacy SAR(90) = 232655383.310
+    N08 (N_local= 8) SAR(90) = 8907187692.817
+    N10 (N_local=10) SAR(90) = 14687168509.732
+    N20 (N_local=20) SAR(90) = 14119344724.915
+    -> PASS
+
+H3 (SAR at theta=90 non-decreasing in N_local) [two-sided]:
+    N2:946776932.913  N4:393073927.797  N6:15034750549.872  N8:8907187692.817  N10:14687168509.732  N20:14119344724.915
+    monotone non-decreasing: False -> FAIL
+    direction overall: increasing
+
+--- WL-POSE-001 comparison (published, uncorrected) -----------------------
+  theta   WL-POSE-001 SAR   best WL-POSE-002 SAR (N_local>=8)
+    15    0.665             6.575
+    45    0.714             19.523
+    90    0.812             14687168509.732
+   180    0.570             18226096806.055
+============================================================================
+
+--- Supplementary: generic angles only (15, 45) ---------------------------
+  These are the angles that are NOT lattice symmetries, so the
+  artifact is a real discretization effect rather than round-off.
+
+  freq        N_loc   artifact(15)  artifact(45)   SAR(15)   SAR(45)
+  2.00000    None   3.445e-02     3.104e-02     0.662     0.779   
+  0.20594       2   6.827e-02     7.381e-02     0.594     0.602   
+  0.10297       4   1.587e-02     1.830e-02     1.357     1.797   
+  0.06865       6   1.103e-03     3.201e-03     9.624     13.850  
+  0.05148       8   1.132e-03     1.514e-03     4.707     19.523  
+  0.04119      10   3.660e-03     9.038e-03     6.575     4.195   
+  0.02059      20   3.976e-03     4.350e-03     0.338     1.695   
+
+  Usable window -- SAR > 1 at BOTH generic angles:
+    N04       N_local=4     min generic SAR = 1.357
+    N06       N_local=6     min generic SAR = 9.624
+    N08       N_local=8     min generic SAR = 4.707
+    N10       N_local=10    min generic SAR = 4.195
+    -> window: N_local 4 to 10; best 9.624 at N_local=6
+
+  Mesh artifact at generic angles vs excitation (artifact at 45 deg):
+    N_local=legacy artifact = 3.104e-02
+    N_local=2    artifact = 7.381e-02
+    N_local=4    artifact = 1.830e-02
+    N_local=6    artifact = 3.201e-03
+    N_local=8    artifact = 1.514e-03
+    N_local=10   artifact = 9.038e-03
+    N_local=20   artifact = 4.350e-03
