@@ -265,7 +265,7 @@ independent lower bound only; the claim does not rest on them.
 | `cmp_d1e-12` — leak 1e-12 | 7, 29 | **84** | True | True | 84, 84, 84 | 4114.5 s |
 | `cmp_d0.0001` — leak 1e-4 | 7, 29 | **84** | True | True | 84, 84, 84 | 2050.2 s |
 | `cmp_d0.1` — leak 1e-1 | 7, 29 | **84** | True | True | 84, 84, 84 | 1916.6 s |
-| `cmp_split` — separated spectra | 7, 29 | *not certified* | — | — | — | **timed out** |
+| `cmp_split` — separated spectra | 7, 29 | **92** | True | True | 92, 92, 92 | **34.4 s** (see below) |
 
 Every certified row carries both bounds and three agreeing mod-p cross-checks.
 
@@ -276,10 +276,19 @@ large. The integer scaling exponent matters as much as the dimension: the
 slowest of the three despite having the same dimension. 001D measured 15× for
 under twice the dimension; at this size it is worse.
 
-**`cmp_split` has no exact certificate.** The 3-hour budget expired inside it,
-so the 92 of §5 rests on floating-point Arnoldi alone — and §9 is precisely
-the reason that is not good enough. A longer run is under way; until it
-returns, **treat the 92 as measured, not certified.**
+**UPDATE (WL-OP-001G): `cmp_split` is now certified at 92.** When this was
+written the 3-hour budget had expired inside that case and the 92 rested on
+floating-point Arnoldi alone. WL-OP-001G established that the stacked reachable
+space factors as two copies of a spatial Krylov space, which bounds the temporal
+dimension above at twice the spatial one from block equalities verified over ℚ,
+while a mod-p rank of the temporal Krylov matrix bounds it below. The two bounds
+meet at 92, pinning it exactly in **34.4 s** — against a 3-hour budget that was
+not enough for the direct route. The same scheme re-certifies the 46 in 2.1 s
+and the 84 in 5.3 s. See `bench/op_pin_temporal.py` and
+`RESULTS_WL_OP_001G.md` §4.
+
+The costs in the table above are the DIRECT temporal certificates, kept as
+measured. They are what the factorization replaced.
 
 ## 11. What this does not show
 
@@ -299,13 +308,19 @@ returns, **treat the 92 as measured, not certified.**
   programme's open question rather than a solved part of it. At dimension 84
   a single certificate costs over an hour, against milliseconds for the
   simulation it certifies.
-- **P4's dimension of 92 is not certified.** Floating-point Arnoldi is the
-  only evidence for it, and §9 shows that evidence can over-state by ten
-  dimensions on a closely related operator.
-- **Why 84 and not 94** is unexplained. A single-input certificate on the same
-  leaking operator will say whether the deficit is the shared-spectrum effect
-  or a property of the perturbed medium; it had not returned when this was
-  written.
+- ~~**P4's dimension of 92 is not certified.**~~ **Closed by WL-OP-001G**: the
+  92 is pinned exactly, in 34.4 s, by the spatial factorization plus a mod-p
+  lower bound. The concern was well founded — §9's over-statement is real, and
+  WL-OP-001G §5 found that it survives the factorization — which is why the
+  exact certificate, not the cheaper arithmetic, is what settles it.
+- ~~**Why 84 and not 94** is unexplained.~~ **Explained by WL-OP-001G** §6: the
+  five inaccessible spatial modes are those with a node at both the barrier and
+  the MIDPOINT of the two driven cells, since
+  `sin(7mπ/48) + sin(29mπ/48) = 2 sin(18mπ/48) cos(11mπ/48)` vanishes exactly
+  when `8 | m`, giving m = 8, 16, 24, 32, 40 and 47 − 5 = 42 spatial, 84
+  stacked. It is a property of where the inputs are, not of the perturbation.
+  The single-input run that had been launched to decide this was stopped once
+  the factorization answered it more cheaply and completely.
 - **Only three of the eight sweep rows are certified.** The rest carry
   floating-point dimensions, which this experiment has just shown to be
   unreliable in both directions.
