@@ -2,7 +2,7 @@
 
 Branch `feat/multi-probe-angular-fingerprints`. Implementation in
 `tests/unit/damped_closure.hpp`, certified by
-`tests/unit/test_damped_closure.cpp` (12 cases, 91 assertions, green in
+`tests/unit/test_damped_closure.cpp` (12 cases, 93 assertions, green in
 single and double precision), swept by `bench/damping_economics.cpp` into
 `bench/damping_economics.csv`.
 
@@ -62,7 +62,7 @@ which is the confusion 001L's two figures caused.
 |---|---|---|---|
 | homogeneous, undamped | 0 exactly | 20 of 23 | 3.51e-13 |
 | heterogeneous wave speed | 0 exactly | 23 of 23 | 5.30e-13 |
-| uniform damping | **0 exactly** | 20 of 23 | **3.31e-14** |
+| uniform damping | **0 algebraically** | 20 of 23 | **3.31e-14** |
 | reflection-symmetric damping | 8.35e-04 | 23 of 23 | 6.06e-02 |
 | piecewise damping | 2.56e-02 | 23 of 23 | 4.94e-01 |
 | random damping | 3.41e-02 | 23 of 23 | 1.52e-01 |
@@ -72,8 +72,14 @@ The reflection row fills the closure because this geometry's source is
 one-sided. With a reflection-symmetric source the same medium keeps **12 of
 23** — see §6.
 
-Uniform damping costs nothing: the commutator is **exactly zero**, not small,
-because `Bb` is a scalar multiple of the identity. The congruence `VᵀBbV` has
+Uniform damping costs nothing, and the reason is structural rather than
+numerical: `Bb` is **bit-exactly** a scalar multiple of the identity — every
+off-diagonal exactly 0.0 and every diagonal exactly equal — so the two
+operators commute algebraically. The commutator evaluates to 0.0 under GCC
+13.3 and to 3.11e-18 under CI's GCC; that difference is FMA contraction in
+the dot product, not structure, and the first draft of this experiment's test
+asserted `== 0.0` and was therefore testing `-ffp-contract` rather than the
+operators. The congruence `VᵀBbV` has
 off-diagonal mass 8.33e-16 and the retained decays differ by 4.66e-15 —
 round-off from the eigensolver, not structure. The realization stays exact at
 3.66e-14 (T = 400) and 4.47e-14 (T = 4000), both at the unit test's offsets
@@ -377,6 +383,23 @@ benches are minutes-scale and are built but not run.
   OpenMP-per-step overhead 001J found in `FdtdCpuOmp<1>` means seconds-based
   claims on this build would measure that overhead, so none are made.
 - Peak resident memory remains unmeasured.
+- **An unexplained assertion count.** Run with this experiment's 12 cases
+  excluded, the other 200 report 1,957 assertions in double and 1,960 in
+  single, where the 001L session recorded 1,929 and 1,932 for what should be
+  the same 200 cases. `git diff` shows no existing test source was modified
+  by this change, every one of the 212 cases passes in both precisions, and
+  the same +28 appears in both, so it is deterministic rather than flaky. I
+  could not account for it and am recording it rather than guessing. A
+  related trap did turn up while chasing it: `-tc="*001L*"` now matches 13
+  cases, because one 001N case has "001L" in its name, so per-experiment
+  counts taken with name filters are not reliable on their own.
+- Bit-exact zero is not portable where it depends on floating-point
+  contraction. One assertion in this experiment's first commit asserted a
+  commutator of exactly 0.0, which held on GCC 13.3 and failed on CI's GCC at
+  3.11e-18. Structural claims are now asserted on the operator's entries,
+  which are contraction-free, and arithmetic claims are bounded against the
+  operands. Other `== 0.0` assertions here compare probed operator entries
+  directly and carry no such dependence.
 - The Hankel-rank question from 001L (`HᵀH` versus a direct SVD or an exact
   algebraic rank) is untouched here.
 
@@ -392,7 +415,7 @@ cmake --build build -j
 ./build/bin/damping_economics > bench/damping_economics.csv
 ```
 
-Verified: 12 cases / 91 assertions green in double and in single precision.
-Full suite 212 cases green in both — 2,020 assertions in double, 2,023 in
-single — with zero warnings under `-Werror`. The damping sweep runs in
+Verified: 12 cases / 93 assertions green in double and in single precision.
+Full suite 212 cases green in both precisions — 2,050 assertions in double,
+2,053 in single — with zero warnings under `-Werror`. The damping sweep runs in
 about 12 seconds and exits 0 in both builds.

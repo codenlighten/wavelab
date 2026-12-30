@@ -185,8 +185,13 @@
 //       honest undamped advantage is 1.79x, not 001L's 3.73x.
 //   P5  Asymmetry 0.0226 of a 0.288 scale; weighted residual 1.39e-17.
 //   P6  Heterogeneous modal error 3.86e-13.
-//   P8  Commutator EXACTLY 0. Off-diagonal 8.33e-16, decay spread 4.66e-15,
-//       decay exactly 0.8 = 1 - a dt.
+//   P8  Bb is EXACTLY a scalar multiple of I -- off-diagonal and diagonal
+//       spread both bit-exactly 0.0, which is the structural claim. The
+//       commutator is 0.0 on GCC 13.3 and 3.11e-18 on the CI GCC, the
+//       difference being FMA contraction rather than structure; the test now
+//       bounds it against the operands instead of asserting 0.0.
+//       Congruence off-diagonal 8.33e-16, decay spread 4.66e-15, decay
+//       exactly 0.8 = 1 - a dt.
 //   P9  3.66e-14 at T=400, 4.47e-14 at T=4000, 84 MACs/step against 113.
 //   P11 Symmetric source: closure 12 of 23. One-sided: 23. Commutator
 //       8.35e-04, so symmetry rather than weakness is what preserves it.
@@ -612,10 +617,35 @@ TEST_CASE("WL-OP-001N: uniform damping preserves independent sections") {
     auto const cse = build(speeds_uniform(), a);
     REQUIRE(cse.ok);
 
-    // P8: exact commutation.
+    // P8: exact commutation. The claim is structural, so it is tested
+    // structurally. Bb being exactly a scalar multiple of the identity is a
+    // bit-exact property of the probed operator and is the actual reason the
+    // two commute; it is what is asserted exactly here.
+    double const beta = cse.Bb[0][0];
+    double worst_off = 0.0, worst_diag = 0.0;
+    for (std::size_t i = 0; i < RDIM; ++i) {
+        worst_diag = std::max(worst_diag, std::abs(cse.Bb[i][i] - beta));
+        for (std::size_t j = 0; j < RDIM; ++j)
+            if (i != j) worst_off = std::max(worst_off, std::abs(cse.Bb[i][j]));
+    }
+    MESSAGE("Bb - beta*I: off-diagonal " << worst_off << ", diagonal spread "
+            << worst_diag);
+    CHECK(worst_off == 0.0);
+    CHECK(worst_diag == 0.0);
+
+    // The commutator itself is algebraically zero and cancels to the last
+    // bit of the operands -- but NOT necessarily to exactly 0.0. The two
+    // products K_ij*beta and beta*K_ij are accumulated at different k in the
+    // same running sum, and a compiler that contracts one of them into an FMA
+    // and not the other leaves a residue. This project's CI GCC does exactly
+    // that and returns 3.11e-18 where the local GCC 13.3 returns 0.0. The
+    // first draft of this test asserted == 0.0 and so was testing
+    // -ffp-contract, not the operators. Bounded against the operands instead.
     double const comm = wldc::commutator_norm(cse.K, cse.Bb);
-    MESSAGE("uniform damping commutator: " << comm);
-    CHECK(comm == 0.0);
+    double const unit = wldc::max_abs(cse.K) * std::abs(beta);
+    MESSAGE("uniform damping commutator: " << comm << " (operand scale "
+            << unit << ")");
+    CHECK(comm <= 1e-15 * unit);
 
     auto const eig = ordered_eigen(cse.K);
     auto const R = wldc::congruence(eig, cse.Bb);
