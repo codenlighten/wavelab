@@ -32,3 +32,9 @@ target_include_directories(transfer_economics PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 add_executable(damping_economics damping_economics.cpp)
 target_link_libraries(damping_economics PRIVATE wavelab::core wavelab::flags)
 target_include_directories(damping_economics PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+
+# WL-OP-002: the tensor sweep. Same method implementations as the unit
+# test, so the bench cannot drift away from what the test certifies.
+add_executable(tensor_economics tensor_economics.cpp)
+target_link_libraries(tensor_economics PRIVATE wavelab::core wavelab::flags)
+target_include_directories(tensor_economics PRIVATE ${CMAKE_SOURCE_DIR}/tests)

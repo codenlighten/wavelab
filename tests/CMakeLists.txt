@@ -33,6 +33,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_operator_economics.cpp
     unit/test_transfer_compression.cpp
     unit/test_damped_closure.cpp
+    unit/test_tensor_closure.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp
