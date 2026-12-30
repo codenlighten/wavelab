@@ -147,11 +147,21 @@ the bound's looseness, and nothing here closes it.
 **The bound has its own floor.** On the bit-exact barrier, where `‖R‖_F` is
 `2.28e-13` of pure round-off and the true error is `6.70e-12`, the bound still
 promises only `8.11e-09`. Ask for anything tighter and the rule grows the basis
-on an operator where there is **nothing whatever to find**, then saturates. Below
-its floor it cannot distinguish an exact structure from a slightly wrong one.
+on an operator where there is **nothing whatever to find**. Below its floor it
+cannot distinguish an exact structure from a slightly wrong one.
 
 Both are asserted in the test suite, including the wasted work, so that a future
 tightening shows up as a failure rather than passing unnoticed.
+
+One assertion had to be withdrawn to get there, and it is worth recording why.
+This first demanded that the sub-floor case then **saturate**, which held in the
+local build and failed in CI on a newer compiler. The assertion was wrong: on a
+bit-exact barrier every residual is pure round-off, so whether the grown basis's
+bound finally drops under a tenth of the floor is decided by the arithmetic and
+not by anything structural. Both branches are the same defect — work done on an
+operator with nothing to find — so the test now asserts that the rule **acts**,
+and reports the branch without asserting it. The first version was a prediction
+about round-off dressed up as a prediction about structure.
 
 ## 7. Cost
 
@@ -194,4 +204,5 @@ cmake --build <build> --target wavelab_tests
 <build>/bin/wavelab_tests -tc="WL-OP-001I*" -s
 ```
 
-Both builds: 9 cases, 72 assertions, 100%.
+Both builds: 9 cases, 72 assertions, 100%. Full suites with 001I registered:
+**176 cases in both**, 1792 assertions (double) and 1795 (float), 100%.

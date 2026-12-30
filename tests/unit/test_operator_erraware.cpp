@@ -133,9 +133,12 @@
 //     - THE BOUND HAS ITS OWN FLOOR. On the bit-exact barrier, where ||R||_F
 //       is 2.28e-13 round-off and the true error is 6.70e-12, the bound still
 //       promises only 8.11e-09. Ask for anything tighter and the rule grows
-//       the basis on an operator where there is nothing whatever to find, then
-//       saturates. Below its floor the rule cannot distinguish an exact
-//       structure from a slightly wrong one.
+//       the basis on an operator where there is nothing whatever to find.
+//       Below its floor the rule cannot distinguish an exact structure from a
+//       slightly wrong one. Whether it then saturates or finally claims
+//       success is decided by round-off -- this build saturates, CI's newer
+//       compiler does not -- so the test asserts that it acts and leaves the
+//       branch reported but unasserted.
 //
 //   Both rules are kept below and both are tested, the failures included.
 
@@ -776,10 +779,17 @@ TEST_CASE("WL-OP-001I: the exact barrier triggers no repair at any sane budget")
 
     // THE LIMIT, recorded rather than avoided. Below the bound's own floor the
     // rule cannot tell an exact structure from a slightly wrong one: it grows
-    // the basis on an operator where there is nothing whatever to find, and
-    // then saturates. This is the same limit as an unmeetable budget, which is
-    // the honest reading -- the request is below what this bound can certify
-    // about THIS operator, whatever the true error happens to be.
+    // the basis on an operator where there is nothing whatever to find.
+    //
+    // WHAT IS ASSERTED, AND WHY NOT MORE. This first demanded that the rule
+    // then SATURATE, which held here and failed in CI on a newer compiler.
+    // That assertion was wrong, and in an instructive way: on a bit-exact
+    // barrier every residual is pure round-off, so whether the grown basis's
+    // bound finally drops under a tenth of the floor is decided by the
+    // arithmetic rather than by anything structural. Both branches are the
+    // same defect -- work done on an operator with nothing to find -- so what
+    // is asserted is that the rule ACTS, and the branch it then takes is
+    // reported and left unasserted.
     double const under = base.pred_adj / 10.0;
     auto Q = f.minimal;
     std::size_t apps = 0, passes = 0;
@@ -789,8 +799,8 @@ TEST_CASE("WL-OP-001I: the exact barrier triggers no repair at any sane budget")
     MESSAGE("exact barrier, budget " << under << " (inside the bound's floor): "
             << name_of(out) << ", dimension " << Q.size() << ", predicted "
             << rep.pred_adj << ", true error " << rep.measured);
-    CHECK(out == Outcome::Saturated);
-    CHECK(Q.size() > f.minimal.size());     // work done for nothing
+    CHECK(out != Outcome::NoRepairNeeded);  // it acts ...
+    CHECK(Q.size() > f.minimal.size());     // ... and the work is for nothing
     CHECK(rep.measured < 1e-10);            // there was never an error to fix
 }
 
