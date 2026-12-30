@@ -27,6 +27,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_operator_dimension.cpp
     unit/test_operator_perturbed.cpp
     unit/test_operator_compose.cpp
+    unit/test_operator_repair.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp
