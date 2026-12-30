@@ -30,6 +30,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_operator_repair.cpp
     unit/test_operator_spatial.cpp
     unit/test_operator_erraware.cpp
+    unit/test_operator_economics.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp

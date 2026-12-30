@@ -10,3 +10,13 @@ if(WAVELAB_BUILD_CUDA)
 else()
     target_compile_definitions(bench_fdtd PRIVATE WAVELAB_BENCH_HAVE_CUDA=0)
 endif()
+
+# WL-OP-001J: the economics sweep. Shares the test suite's operator probing
+# helper so the bench and the unit test cannot drift apart.
+add_executable(op_economics op_economics.cpp)
+
+target_link_libraries(op_economics PRIVATE
+    wavelab::core
+    wavelab::flags)
+
+target_include_directories(op_economics PRIVATE ${CMAKE_SOURCE_DIR}/tests)
