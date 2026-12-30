@@ -48,6 +48,7 @@ jobs:
             -DWAVELAB_BUILD_GUI=OFF \
             -DWAVELAB_BUILD_PYTHON=OFF \
             -DWAVELAB_DOUBLE_PRECISION=${{ matrix.double }} \
+            -DWAVELAB_BUILD_BENCH=ON \
             -DWAVELAB_WERROR=ON
 
       - name: Build
@@ -55,6 +56,18 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure -j"$(nproc)"
+
+      # The bench executables were outside CI until WL-OP-001N. They are now
+      # compiled under -Werror in both precisions by the Build step above.
+      # Only the damping sweep is RUN here: it finishes in about 12 seconds,
+      # whereas the 001J and 001L benches are minutes-scale and would make
+      # every push slower for little extra coverage.
+      - name: Smoke-run the WL-OP-001N damping sweep
+        run: |
+          ./build/bin/damping_economics > /tmp/damping.csv
+          test -s /tmp/damping.csv
+          head -1 /tmp/damping.csv | grep -q '^kind,n,region'
+          test "$(grep -c ',' /tmp/damping.csv)" -ge 30
 
       # End-to-end checks the unit tests cannot make: wavecli needs a scene
       # source (--synthetic is 2D only and takes a shape), and the pose-mode
