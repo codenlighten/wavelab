@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace wlmc {
@@ -361,6 +362,63 @@ inline MultiRun run_channel(Channel const& ch,
     }
     r.exec_macs = wlcost::g_macs - t0;
     return r;
+}
+
+// ------------------------------------------------------- singular values
+
+// One-sided Jacobi SVD: orthogonalizes the COLUMNS of G in place and returns
+// the column norms, sorted descending.
+//
+// This exists because forming G^T G, which is what this project's Jacobi
+// eigensolver needs, squares the condition number and floors the smallest
+// resolvable singular value near sqrt(eps) * sigma_1 -- about 1e-8 relative.
+// That floor has now cost three measurements in this program: 001L's
+// compression spectrum, 002G's numerical rank comparison, and the first
+// attempt at the Hankel-rank minimality test, where the cliff that needed
+// measuring sat BELOW the floor and the result was unreadable.
+//
+// One-sided Jacobi never forms the normal equations, so each singular value
+// comes out with relative accuracy near eps, about 1e-16. It is slower, and
+// that is the trade: it is used where the small singular values carry the
+// answer, not where only the large ones do.
+inline std::vector<double> singular_values(Mtx G, int sweeps = 60) {
+    if (G.empty() || G[0].empty()) return {};
+    std::size_t const rows = G.size(), cols = G[0].size();
+    for (int sw = 0; sw < sweeps; ++sw) {
+        bool rotated = false;
+        for (std::size_t i = 0; i + 1u < cols; ++i)
+            for (std::size_t j = i + 1u; j < cols; ++j) {
+                double a = 0.0, b = 0.0, c = 0.0;
+                for (std::size_t k = 0; k < rows; ++k) {
+                    a += G[k][i] * G[k][i];
+                    b += G[k][j] * G[k][j];
+                    c += G[k][i] * G[k][j];
+                }
+                if (!(a > 0.0) || !(b > 0.0)) continue;
+                // Orthogonal to working precision already.
+                if (std::abs(c) <= 1e-17 * std::sqrt(a * b)) continue;
+                double const zeta = (b - a) / (2.0 * c);
+                double const t = (zeta >= 0.0 ? 1.0 : -1.0)
+                    / (std::abs(zeta) + std::sqrt(1.0 + zeta * zeta));
+                double const cs = 1.0 / std::sqrt(1.0 + t * t);
+                double const sn = cs * t;
+                for (std::size_t k = 0; k < rows; ++k) {
+                    double const gi = G[k][i], gj = G[k][j];
+                    G[k][i] = cs * gi - sn * gj;
+                    G[k][j] = sn * gi + cs * gj;
+                }
+                rotated = true;
+            }
+        if (!rotated) break;
+    }
+    std::vector<double> sv(cols, 0.0);
+    for (std::size_t i = 0; i < cols; ++i) {
+        double acc = 0.0;
+        for (std::size_t k = 0; k < rows; ++k) acc += G[k][i] * G[k][i];
+        sv[i] = std::sqrt(acc);
+    }
+    std::sort(sv.begin(), sv.end(), std::greater<double>());
+    return sv;
 }
 
 } // namespace wlmc

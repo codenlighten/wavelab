@@ -69,9 +69,54 @@
 //     number I guessed wrong.]
 //
 // Not attempted: three dimensions, damping, heterogeneous media, more than
-// four sources or probes, and any claim that 2 * sum rank is MINIMAL rather
-// than sufficient -- this experiment measures and realizes that dimension, it
-// does not prove no smaller realization exists.
+// four sources or probes.
+//
+// ==========================================================================
+// SECOND ROUND -- minimality. Added after G1-G7 were measured, to close the
+// gap the first round left open. The review supplies the argument: with
+//
+//     H(z) = sum over lambda of  z G_lambda / (z^2 - (2+lambda) z + 1),
+//
+// each class contributes a pole pair, the residue at either pole is a nonzero
+// scalar multiple of G_lambda, and any realization needs enough independent
+// state directions to carry those residues -- giving 2 rank(G_lambda) per
+// class as a LOWER bound, which the skeleton realization already attains.
+//
+// The argument is sound but rests on premises about the realized operator,
+// and it has a consequence that can be tested without trusting my own
+// realization at all: if r_min = 2 sum rank, then the McMillan degree is that
+// number, and the McMillan degree is the rank of the block Hankel matrix of
+// the Markov parameters. M4 measures that rank from the STENCIL's impulse
+// response, not from the modal construction, so it is an independent check.
+//
+// M1  Every accessible eigenvalue lies strictly inside (-4, 0), so every pole
+//     pair is distinct and lies on the unit circle.
+//
+// M2  Distinct classes have disjoint pole pairs. (Algebraically forced: a
+//     shared root z would need (2+lambda_1) z = (2+lambda_2) z with z != 0.
+//     Checked numerically over every pair of classes.)
+//
+// M3  The residue scalar 2 z_lambda - (2 + lambda) is nonzero for every
+//     class, so rank(residue) = rank(G_lambda) exactly. Its modulus is
+//     sqrt(4 - (2+lambda)^2), which M1 makes positive.
+//
+// M4  The block Hankel rank of the stencil's own impulse response equals
+//     2 sum rank(G_lambda): 28 for one source and one probe, 148 for two and
+//     two. The spectrum has a sharp cliff there -- the ratio of the last
+//     retained singular value to the first discarded one exceeds 1e5. If the
+//     true minimal order were smaller than 2 sum rank, this rank would come
+//     out smaller.
+//
+//     [The first run of M4 was BLIND, not wrong: taken through H^T H it put
+//     the cliff ratio at 1.04 because the squaring floor, about 5e-08 here,
+//     sits above the cliff. Rerun with a one-sided Jacobi SVD that never
+//     forms the normal equations. The prediction above is unchanged; only the
+//     instrument was replaced, and it was replaced before the new numbers
+//     were seen.]
+//
+// Still not attempted: degenerate or repeated temporal poles, any damping,
+// and nonzero initial conditions, all of which the review flags as needing
+// separate treatment.
 // ==========================================================================
 
 #include <doctest/doctest.h>
@@ -517,4 +562,179 @@ TEST_CASE("WL-OP-002G: a perturbed gain matrix changes rank") {
             }
         }
     CHECK(found);
+}
+
+// --------------------------------------------------------------------------
+// M1, M2, M3 -- the premises of the minimality argument, against the operator
+// this code actually builds rather than the intended model.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002G: the minimality argument's premises hold") {
+    auto const cse = build2(13, 13);
+    REQUIRE(cse.ok);
+    std::vector<wlmc::Site> const srcs{{4u, 3u}};
+    std::vector<wlmc::Site> const prbs{{6u, 4u}};
+
+    std::size_t const Q = wlcy::lcm_sz(2u * LX, 2u * LY);
+    auto const phi = wlcy::cyclotomic(Q);
+
+    std::vector<double> lams;
+    for (std::size_t m = 1; m < LX; ++m)
+        for (std::size_t n = 1; n < LY; ++n) {
+            if (!wlmc::excited(LX, LY, m, n, srcs)) continue;
+            if (!wlmc::excited(LX, LY, m, n, prbs)) continue;
+            lams.push_back(wltc::axis_lambda(LX, m, cse.mux)
+                         + wltc::axis_lambda(LY, n, cse.muy));
+        }
+    REQUIRE(lams.size() == 24u);
+
+    // M1: strictly inside (-4, 0).
+    double lo = 0.0, hi = -4.0;
+    for (double L : lams) { lo = std::min(lo, L); hi = std::max(hi, L); }
+    MESSAGE("accessible eigenvalues span [" << lo << ", " << hi << "]");
+    CHECK(lo > -4.0);
+    CHECK(hi < 0.0);
+
+    // M3: the residue scalar, |2 z - (2+lambda)| = sqrt(4 - (2+lambda)^2).
+    double weakest = 1e300;
+    for (double L : lams) {
+        double const t = 2.0 + L;
+        double const s2 = 4.0 - t * t;
+        CHECK(s2 > 0.0);
+        weakest = std::min(weakest, std::sqrt(std::max(s2, 0.0)));
+    }
+    MESSAGE("smallest residue scalar modulus " << weakest);
+    CHECK(weakest > 0.0);
+
+    // M2: distinct classes, distinct poles. Classes first, by exact key.
+    std::vector<double> distinct;
+    for (double L : lams) {
+        bool seen = false;
+        for (double d : distinct)
+            if (std::abs(d - L) < 1e-12) { seen = true; break; }
+        if (!seen) distinct.push_back(L);
+    }
+    MESSAGE(distinct.size() << " numerically distinct eigenvalues among "
+            << lams.size() << " accessible modes");
+    double closest = 1e300;
+    for (std::size_t i = 0; i < distinct.size(); ++i)
+        for (std::size_t j = i + 1u; j < distinct.size(); ++j)
+            closest = std::min(closest, std::abs(distinct[i] - distinct[j]));
+    MESSAGE("closest distinct pair " << closest);
+    CHECK(closest > 0.0);
+    (void)phi;
+}
+
+// --------------------------------------------------------------------------
+// M4 -- minimality, from the stencil's own impulse response.
+//
+// The block count is set by RESOLUTION, not by the expected order. The first
+// run used 40 blocks for the 1x1 case -- enough rows to carry rank 28, but
+// only 78 samples, while the closest distinct eigenvalue pair (0.0143 apart,
+// measured in M2) maps to a pole-angle spacing near 0.069 radians and needs
+// more than 2*pi/0.069 = 91 samples before the two modes are distinguishable
+// at all. Below that the Hankel matrix really does have lower numerical rank,
+// and no SVD algorithm or threshold recovers it: the information is not in
+// the samples. Lengthening the horizon alone moved the measured rank from 20
+// to 28.
+//
+// The expected order comes from build_channel rather than being written in by
+// hand, so this compares two independent computations.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002G: block Hankel rank equals 2 sum rank") {
+    struct Conf {
+        std::string name;
+        wavelab::Index nx;
+        std::vector<wlmc::Site> srcs, prbs;
+        std::size_t blocks;
+        bool resolvable;      // is the horizon long enough at this geometry?
+    };
+    std::vector<Conf> confs;
+    confs.push_back({"1x1 13x13", 13, {{4u, 3u}}, {{6u, 4u}}, 400u, true});
+    // At 9x9 the accessible set is small enough that 400 samples resolve
+    // every pole pair, so a multichannel case can be tested too.
+    confs.push_back({"2x2 9x9", 9, {{3u, 2u}, {2u, 4u}},
+                                   {{5u, 3u}, {1u, 5u}}, 200u, true});
+    // At 13x13 with two sources the spectrum is too crowded for 400 samples.
+    // Kept, reported and NOT asserted, so the limit stays on the record.
+    confs.push_back({"2x2 13x13", 13, {{4u, 3u}, {2u, 5u}},
+                                      {{6u, 4u}, {3u, 5u}}, 200u, false});
+
+    for (auto const& cf : confs) {
+        auto const cg = build2(cf.nx, cf.nx);
+        REQUIRE(cg.ok);
+        std::size_t const L = static_cast<std::size_t>(cf.nx) - 1u;
+        auto const ch = wlmc::build_channel(L, L, cg.mux, cg.muy,
+                                            cf.srcs, cf.prbs, 1.0);
+        std::size_t const expect = ch.transfer_dim;
+        std::size_t const p = cf.srcs.size(), q = cf.prbs.size();
+        std::size_t const N = cf.blocks;
+        std::size_t const steps = 2u * N;
+
+        // Markov parameters h_{k+1} = obs[k] = C A^k B, from the STENCIL.
+        std::vector<std::vector<std::vector<double>>> h(
+            steps, std::vector<std::vector<double>>(q,
+                   std::vector<double>(p, 0.0)));
+        for (std::size_t i = 0; i < p; ++i) {
+            std::vector<double> imp(steps, 0.0);
+            // at(): steps is nonzero, but GCC cannot prove it here and the
+            // project builds with -Werror=null-dereference.
+            imp.at(0) = 1.0;
+            std::vector<std::size_t> pidx;
+            for (auto const& pr : cf.prbs)
+                pidx.push_back(wltc::interior_index(pr.x, pr.y,
+                        static_cast<std::size_t>(cf.nx)));
+            unsigned long long ignored = 0;
+            auto const obs = stencil_run(cg.interior,
+                    wltc::interior_index(cf.srcs[i].x, cf.srcs[i].y,
+                                         static_cast<std::size_t>(cf.nx)),
+                    pidx, imp, ignored);
+            for (std::size_t k = 0; k < steps; ++k)
+                for (std::size_t j = 0; j < q; ++j) h[k][j][i] = obs[j][k];
+        }
+
+        // Block Hankel: H[a q + j][b p + i] = h_{a+b}.
+        std::size_t const R = N * q, Cc = N * p;
+        wlmc::Mtx H(R, std::vector<double>(Cc, 0.0));
+        for (std::size_t a = 0; a < N; ++a)
+            for (std::size_t b = 0; b < N; ++b)
+                for (std::size_t j = 0; j < q; ++j)
+                    for (std::size_t i = 0; i < p; ++i)
+                        H[a * q + j][b * p + i] = h[a + b][j][i];
+
+        // Singular values WITHOUT forming H^T H.
+        //
+        // The first attempt went through this project's symmetric Jacobi
+        // solver on H^T H and was blind, not wrong: it put sigma[27] at
+        // 2.00e-08 and sigma[28] at 1.92e-08, a ratio of 1.04, because the
+        // squaring floor sqrt(eps)*sigma_0 is about 5e-08 here and the cliff
+        // being measured lies below it. One-sided Jacobi keeps relative
+        // accuracy near eps. The prediction was not changed when the
+        // instrument was.
+        auto const sv = wlmc::singular_values(H);
+
+        REQUIRE(expect > 0u);
+        REQUIRE(sv.size() > expect);
+        double const gap = sv.at(expect) > 0.0
+                         ? sv.at(expect - 1u) / sv.at(expect) : 1e300;
+        std::size_t rank = 0;
+        for (double v : sv) if (v > 1e-11 * sv.at(0)) ++rank;
+        MESSAGE(cf.name << ": Hankel " << R << "x" << Cc << ", 2*sum rank = "
+                << expect << ", measured rank " << rank
+                << ", sigma[" << (expect - 1u) << "] = " << sv.at(expect - 1u)
+                << ", sigma[" << expect << "] = " << sv.at(expect)
+                << ", cliff ratio " << gap << "x (sigma[0] = "
+                << sv.at(0) << ")");
+        if (cf.resolvable) {
+            CHECK(gap > 1e5);                                  // M4
+            CHECK(rank == expect);                             // M4
+        } else {
+            // Not a refutation but a horizon limit: the 1x1 case moved from
+            // 20 to 28 purely by lengthening the horizon, so a short record
+            // under-reports the rank rather than disproving the order.
+            MESSAGE(cf.name << ": horizon-limited, " << rank << " of "
+                    << expect << " directions resolved at " << steps
+                    << " samples. Reported, not asserted.");
+            CHECK(rank <= expect);
+        }
+    }
 }

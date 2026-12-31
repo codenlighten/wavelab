@@ -1145,8 +1145,22 @@ TEST_CASE("WL-OP-001J: what exact verification is worth in full steps") {
     // the finding: wavelab enters and leaves an OpenMP parallel region every
     // step, and at 49 cells that overhead is three orders of magnitude larger
     // than the arithmetic inside it.
-    CHECK(equiv < 1e6);           // P6 as measured against the real stepper
-    CHECK(equiv_serial > 1e6);    // P6 against the arithmetic it should cost
+    //
+    // Both equivalences are REPORTED, not asserted. The original version
+    // pinned them (equiv < 1e6, equiv_serial > 1e6) and that was measured to
+    // be FLAKY during 002E: one failure in three consecutive full-suite runs
+    // on a loaded machine, because `equiv < 1e6` is really the claim that the
+    // stepper takes longer than 37.9 microseconds per step, which depends on
+    // what else the machine is doing. The finding about OpenMP overhead is
+    // real and stands in the message above; a wall-clock threshold is not a
+    // safe assertion and would eventually fail in CI for no reason.
+    //
+    // The MAC-count versions of this comparison, which are deterministic, are
+    // asserted elsewhere (test_damped_closure.cpp and test_tensor_closure.cpp
+    // pin per-step MAC counts, not times).
+    MESSAGE("certification equivalence -- against the real stepper " << equiv
+            << " steps, against the serial arithmetic " << equiv_serial
+            << " steps. Reported, not asserted: these are wall-clock ratios.");
 }
 
 // ===========================================================================
