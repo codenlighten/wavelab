@@ -292,7 +292,13 @@ TEST_CASE("WL-OP-002C2: exact degeneracy beyond swap and complement") {
                 ax.push_back({m, Q});
                 ax.push_back({n, Q});
                 auto p = wlcy::eigen_poly(Q, ax);
-                if (idx == 17u) p[2] += 1;      // sabotage exactly one mode
+                // at(), not operator[]: CI's GCC enforces
+                // -Werror=null-dereference and cannot prove the polynomial
+                // reaches index 2 on its own. A REQUIRE here would satisfy it
+                // too but would add 121 assertions to the suite for nothing.
+                // Same diagnostic that caught 001L's eigensolver and
+                // cyclotomic()'s own indexing.
+                if (idx == 17u) p.at(2) += 1;   // sabotage exactly one mode
                 ++seen[wlcy::rem_monic(p, phi)];
                 ++idx;
             }
