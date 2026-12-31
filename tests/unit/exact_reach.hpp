@@ -640,4 +640,56 @@ inline ExactDim krylov_dim_rows(std::vector<std::vector<long long>> const& A,
     return r;
 }
 
+// --------------------------------------------------------------------------
+// WL-OP-002E5. The joint closure's growth BY WORD LENGTH, and the temporal
+// Krylov's growth BY STEP. The bound dim R <= 2 dim V compares the end points
+// of these two sequences; the deficit, when there is one, has to be visible
+// somewhere in how they grow.
+// --------------------------------------------------------------------------
+
+// dims[L] = dim span{ w(K,D) b : |w| <= L }. Level L+1 is generated only from
+// the vectors first admitted at level L, which is enough: any word of length
+// L+1 is a generator applied to a word of length L, and a word of length L
+// already in the span of shorter ones contributes nothing new under either
+// generator that is not already reachable from those shorter words.
+inline std::vector<std::size_t> joint_closure_profile(
+        Model const& m, std::vector<long long> const& b,
+        std::size_t max_len) {
+    std::vector<std::size_t> dims;
+    if (!m.ok || b.size() != m.n) return dims;
+    Echelon ech(m.p);
+    std::vector<std::vector<long long>> level;
+    if (ech.insert(b)) level.push_back(b);
+    dims.push_back(ech.rank());
+    for (std::size_t L = 0; L < max_len && !level.empty(); ++L) {
+        std::vector<std::vector<long long>> next;
+        for (auto const& cur : level) {
+            auto const kv = apply_K(m, cur);
+            if (ech.insert(kv)) next.push_back(kv);
+            auto const dv = apply_D(m, cur);
+            if (ech.insert(dv)) next.push_back(dv);
+        }
+        dims.push_back(ech.rank());
+        level.swap(next);
+    }
+    return dims;
+}
+
+// dims[t] = dim span{ b, Ab, ..., A^t b }. Terminates at the first dependent
+// iterate, so the last entry is dim R.
+inline std::vector<std::size_t> krylov_profile(
+        Model const& m, std::vector<long long> const& b) {
+    std::vector<std::size_t> dims;
+    if (!m.ok || b.size() != 2u * m.n) return dims;
+    Echelon ech(m.p);
+    std::vector<long long> v = b;
+    std::size_t guard = 0;
+    while (ech.insert(v)) {
+        dims.push_back(ech.rank());
+        v = apply_stacked(m, v);
+        if (++guard > 2u * m.n) break;
+    }
+    return dims;
+}
+
 } // namespace wlxr

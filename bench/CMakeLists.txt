@@ -38,3 +38,9 @@ target_include_directories(damping_economics PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 add_executable(tensor_economics tensor_economics.cpp)
 target_link_libraries(tensor_economics PRIVATE wavelab::core wavelab::flags)
 target_include_directories(tensor_economics PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+
+# WL-OP-002E5: the strict-gap sweep. Shares the unit test's exact
+# arithmetic so the bench and the test cannot drift apart.
+add_executable(gap_sweep gap_sweep.cpp)
+target_link_libraries(gap_sweep PRIVATE wavelab::core wavelab::flags)
+target_include_directories(gap_sweep PRIVATE ${CMAKE_SOURCE_DIR}/tests)

@@ -38,6 +38,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_multichannel.cpp
     unit/test_pencil.cpp
     unit/test_exact_reach.cpp
+    unit/test_pencil_factor.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp
