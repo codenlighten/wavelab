@@ -179,6 +179,198 @@ def modular_krylov(rows, src, p):
 
 
 # ---------------------------------------------------------------------------
+# WL-OP-002E4B: Wiedemann-style discovery.  Same output, no dense basis.
+#
+# s_j = u^T M^j b is linearly recurrent; its minimal recurrence L_u divides the
+# input-dependent minimal polynomial p_b.  Berlekamp-Massey recovers L_u in
+# O(r^2) from 2*dim terms.  The lcm over several projections is still a divisor
+# of p_b, and a divisor that annihilates b IS p_b -- checked over F_p, so the
+# modular degree remains exact and a bad projection costs time, never accuracy.
+# ---------------------------------------------------------------------------
+def poly_trim(a, p):
+    a = [x % p for x in a] or [0]
+    while len(a) > 1 and a[-1] == 0:
+        a.pop()
+    return a
+
+
+def poly_mul(a, b, p):
+    if a == [0] or b == [0]:
+        return [0]
+    out = [0] * (len(a) + len(b) - 1)
+    for i, ai in enumerate(a):
+        if ai:
+            for j, bj in enumerate(b):
+                if bj:
+                    out[i + j] = (out[i + j] + ai * bj) % p
+    return poly_trim(out, p)
+
+
+def poly_divmod(a, b, p):
+    a = poly_trim(list(a), p)
+    b = poly_trim(list(b), p)
+    assert b != [0], "division by the zero polynomial"
+    if len(a) < len(b):
+        return [0], a
+    inv = pow(b[-1], p - 2, p)
+    q = [0] * (len(a) - len(b) + 1)
+    for k in range(len(a) - len(b), -1, -1):
+        c = a[k + len(b) - 1] * inv % p
+        q[k] = c
+        if c:
+            for j, bj in enumerate(b):
+                a[k + j] = (a[k + j] - c * bj) % p
+    return poly_trim(q, p), poly_trim(a, p)
+
+
+def poly_gcd(a, b, p):
+    a, b = poly_trim(list(a), p), poly_trim(list(b), p)
+    while b != [0]:
+        a, b = b, poly_divmod(a, b, p)[1]
+    if a != [0]:
+        inv = pow(a[-1], p - 2, p)
+        a = [x * inv % p for x in a]
+    return a
+
+
+def poly_lcm(a, b, p):
+    g = poly_gcd(a, b, p)
+    if g == [0]:
+        return [0]
+    return poly_divmod(poly_mul(a, b, p), g, p)[0]
+
+
+class _BM:
+    """Berlekamp-Massey, fed one term at a time.  The algorithm is already
+    online, so early termination costs nothing: after n terms the current
+    degree L is the shortest recurrence consistent with everything seen, and
+    once n >= 2L the sequence has supplied enough evidence to pin it."""
+
+    def __init__(self, p):
+        self.p = p
+        self.s = []
+        self.c = [1]          # connection polynomial, c[0] == 1
+        self.b = [1]
+        self.ll = 0
+        self.m = 1
+        self.bconst = 1
+        self.stable = 0       # updates since L last changed
+
+    def update(self, value):
+        p = self.p
+        n = len(self.s)
+        self.s.append(value % p)
+        d = self.s[n]
+        c, s = self.c, self.s
+        for i in range(1, self.ll + 1):
+            if i < len(c) and c[i]:
+                d = (d + c[i] * s[n - i]) % p
+        if d == 0:
+            self.m += 1
+            self.stable += 1
+            return
+        coef = d * pow(self.bconst, p - 2, p) % p
+        shifted = [0] * self.m + [coef * x % p for x in self.b]
+        if len(shifted) > len(c):
+            c = c + [0] * (len(shifted) - len(c))
+        new = list(c)
+        for i, x in enumerate(shifted):
+            new[i] = (new[i] - x) % p
+        if 2 * self.ll <= n:
+            prev = c
+            self.c = new
+            self.ll, self.b, self.bconst, self.m = n + 1 - self.ll, prev, d, 1
+            self.stable = 0
+        else:
+            self.c = new
+            self.m += 1
+            self.stable += 1
+
+    def settled(self, slack=8):
+        """Enough terms to trust the current degree."""
+        return (self.ll > 0 and len(self.s) >= 2 * self.ll + slack
+                and self.stable >= slack)
+
+    def poly(self):
+        """Minimal polynomial, MONIC in ascending powers: the reciprocal of the
+        connection polynomial."""
+        c = (self.c + [0] * (self.ll + 1))[:self.ll + 1]
+        return poly_trim(list(reversed(c)), self.p)
+
+
+def berlekamp_massey(s, p):
+    """Minimal polynomial of the linearly recurrent sequence s over F_p,
+    monic in ascending powers: L[-1] == 1 and sum_k L[k]*s[j+k] == 0."""
+    bm = _BM(p)
+    for x in s:
+        bm.update(x)
+    return bm.poly()
+
+
+def wiedemann_krylov(rows, src, p, projections=1, max_rounds=5, seed=None):
+    """Same contract as modular_krylov: (r, [a_0..a_{r-1}]) for the monic
+    p_b(x) = x^r + sum a_j x^j with p_b(M)b == 0 over F_p, plus the number of
+    projections used.
+
+    The Krylov vectors are STREAMED -- only the current one is held -- so the
+    memory is O(dim) whatever the degree.  Several projections ride along in
+    the same pass, because the matvecs, not the dot products, are the cost.
+    The pass stops as soon as the recurrences have settled and their lcm is
+    verified to annihilate b, so a degree far below dim costs proportionally
+    fewer matrix-vector products."""
+    dim = len(rows)
+    nproj = projections
+    for _round in range(max_rounds):
+        rng = _Rng(0x9E3779B97F4A7C15 ^ (p & 0xFFFFFFFF) ^ (nproj << 40)
+                   if seed is None else seed + nproj)
+        us = [[rng.next() % p for _ in range(dim)] for _ in range(nproj)]
+        bms = [_BM(p) for _ in range(nproj)]
+        v = [0] * dim
+        v[src] = 1
+        for step in range(2 * dim):
+            for u, bm in zip(us, bms):
+                bm.update(sum(ui * vi for ui, vi in zip(u, v)) % p)
+            if step + 1 < 2 * dim:
+                v = matvec_mod(rows, v, p)
+            if all(bm.settled() for bm in bms):
+                cand = [1]
+                for bm in bms:
+                    cand = poly_lcm(cand, bm.poly(), p)
+                r = len(cand) - 1
+                if r and _annihilates_mod(rows, src, cand, p):
+                    return r, [cand[j] % p for j in range(r)], nproj
+        nproj *= 2
+    raise RuntimeError(f"no annihilating polynomial after {max_rounds} rounds "
+                       f"at p={p}")
+
+
+def _annihilates_mod(rows, src, poly, p):
+    """poly(M)b == 0 over F_p, poly monic in ascending powers."""
+    dim = len(rows)
+    v = [0] * dim
+    v[src] = 1
+    for a in reversed(poly[:-1]):
+        v = matvec_mod(rows, v, p)
+        v[src] = (v[src] + a) % p
+    return not any(v)
+
+
+class _Rng:
+    """xorshift64*, so the projections are reproducible without numpy."""
+
+    def __init__(self, seed):
+        self.s = seed & 0xFFFFFFFFFFFFFFFF or 0x2545F4914F6CDD1D
+
+    def next(self):
+        x = self.s
+        x ^= (x >> 12) & 0xFFFFFFFFFFFFFFFF
+        x ^= (x << 25) & 0xFFFFFFFFFFFFFFFF
+        x ^= (x >> 27) & 0xFFFFFFFFFFFFFFFF
+        self.s = x & 0xFFFFFFFFFFFFFFFF
+        return (self.s * 0x2545F4914F6CDD1D) & 0xFFFFFFFFFFFFFFFF
+
+
+# ---------------------------------------------------------------------------
 # CRT and exact verification
 # ---------------------------------------------------------------------------
 def crt_pair(r1, m1, r2, m2):
@@ -220,7 +412,8 @@ def verify_annihilator(rows, src, coeffs):
 # ---------------------------------------------------------------------------
 # The certificate
 # ---------------------------------------------------------------------------
-def certify(name, nside, damped, src, prime_pool, verbose=True):
+def certify(name, nside, damped, src, prime_pool, verbose=True,
+            method="krylov"):
     n, rows = build_M(nside, damped)
     res = {"name": name, "ambient": 2 * n}
 
@@ -228,9 +421,14 @@ def certify(name, nside, damped, src, prime_pool, verbose=True):
     prime_pool = prime_pool[:-1]
     best_rank, acc, mod, used = 0, None, 1, 0
     t_disc = t_recon = t_ver = 0.0
+    max_proj = 0
     for p in prime_pool:
         t0 = time.time()
-        r, coeffs = modular_krylov(rows, src, p)
+        if method == "wiedemann":
+            r, coeffs, nproj = wiedemann_krylov(rows, src, p)
+            max_proj = max(max_proj, nproj)
+        else:
+            r, coeffs = modular_krylov(rows, src, p)
         t_disc += time.time() - t0
         used += 1
         if r < best_rank:
@@ -259,7 +457,7 @@ def certify(name, nside, damped, src, prime_pool, verbose=True):
             res.update(primes=used, degree=best_rank, max_bits=bits,
                        certified=True, t_discovery=t_disc,
                        t_reconstruct=t_recon, t_verify=t_ver,
-                       coeffs=cand)
+                       coeffs=cand, method=method, projections=max_proj)
             if verbose:
                 print(f"  {name}: CERTIFIED degree {best_rank} of {2*n}, "
                       f"{used} primes, max |a_j| {bits} bits, "
@@ -293,6 +491,10 @@ def main():
     ap.add_argument("--grid", type=int, default=13)
     ap.add_argument("--primes", type=int, default=40)
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--method", choices=("krylov", "wiedemann"),
+                    default="krylov",
+                    help="discovery routine: 002E4's dense elimination, or "
+                         "002E4B's Berlekamp-Massey on a projected sequence")
     args = ap.parse_args()
 
     nside = args.grid - 2
@@ -325,7 +527,8 @@ def main():
 
     print(f"WL-OP-002E4 -- certifying a {args.grid}x{args.grid} grid "
           f"({2 * nside * nside} ambient dimensions), "
-          f"{len(pool)} primes available", flush=True)
+          f"{len(pool)} primes available, discovery = {args.method}",
+          flush=True)
     results = []
     total0 = time.time()
     ncell = nside * nside
@@ -337,7 +540,8 @@ def main():
             print(f"  {name}: SKIPPED -- pattern does not fit a "
                   f"{nside}x{nside} interior", flush=True)
             continue
-        results.append(certify(name, nside, cells, src, pool))
+        results.append(certify(name, nside, cells, src, pool,
+                               method=args.method))
     print(f"total {time.time() - total0:.1f}s", flush=True)
 
     # Deliberately corrupted certificates must be rejected.
