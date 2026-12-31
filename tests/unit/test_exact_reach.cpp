@@ -143,6 +143,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -646,4 +647,307 @@ TEST_CASE("WL-OP-002E2: the exact computation separates what the probe "
     CHECK(worst_gap < exact_d - exact_u);
     CHECK(closest > 100u);
     CHECK(exact_d - exact_u == 26u);
+}
+
+// ==========================================================================
+// WL-OP-002E3 -- acting on the review of 002E2.
+//
+// PREDICTIONS FROZEN BEFORE THESE CASES WERE COMPILED.
+//
+// F1  SOURCE-ALIGNED FEEDBACK INVARIANCE. The review derives A = A_0 + BF
+//     with F = d(-e_s^T, e_s^T) for damping at the source cell, making the
+//     perturbation a state feedback THROUGH the input direction. Checked
+//     symbolically over Q on a 3x3 interior before this was written: the
+//     identity is exact, and for a non-source cell the perturbation's range
+//     leaves span{B}, so the factorization is specific and not vacuous.
+//     Predicted here: the identity holds entrywise over F_p on the 13x13
+//     operator, and -- the part a dimension count cannot show -- the two
+//     reachable spaces are the SAME SUBSPACE, not merely the same size.
+//
+// F2  THE GENERALIZATION. If range(dA) lies in span{B}, the reachable space
+//     is untouched. Consequence predicted for a set: damping {s} union C
+//     gives exactly the same dimension as damping C alone, for every C,
+//     because the source-cell part of the perturbation is absorbed into the
+//     feedback. Tested on all six E-patterns with the source cell added.
+//
+// F3  NEGATIVE CONTROL. For a damped cell other than the source the same
+//     construction must FAIL -- the perturbation has a nonzero row outside
+//     the input's support -- and the dimension must actually move.
+//
+// S1  THE SPECTRAL INTERACTION BOUND. The review proposes
+//     dim K(K,J) = sum_lambda rank(P_lambda J) for J = [e_s, e_c...].
+//     Predicted: equality with the span sum measured in 002E2, for every
+//     damping pattern, computed in a prime where zeta_Q genuinely exists
+//     (p = 1 mod 168 covers Q = 24 and Q = 28). This is the "predict the
+//     structural growth before applying the interaction" claim: the right
+//     side needs only the cyclotomic classes and modal amplitudes, never the
+//     perturbed operator.
+//
+// S2  SHARPNESS. The spectral bound should be strictly sharper than H2's
+//     sum of individual Krylov dimensions wherever the cells share spectral
+//     directions, and never worse.
+// ==========================================================================
+
+namespace {
+
+// Primes that are 1 mod 168, so zeta_24 and zeta_28 both exist in F_p.
+inline std::vector<long long> split_primes() {
+    return {2147483353LL, 2147482681LL, 2147481673LL, 2147481337LL};
+}
+
+// Class id per mode (m,n), from the exact cyclotomic reduction over Z. Index
+// (m-1)*(L-1) + (n-1); classes are numbered in first-appearance order.
+inline std::vector<std::size_t> mode_classes(std::size_t L,
+                                             std::size_t& count) {
+    std::size_t const Q = wlcy::lcm_sz(2u * L, 2u * L);
+    auto const phi = wlcy::cyclotomic(Q);
+    std::map<wlcy::Poly, std::size_t> seen;
+    std::vector<std::size_t> out((L - 1u) * (L - 1u), 0);
+    for (std::size_t m = 1; m < L; ++m)
+        for (std::size_t n = 1; n < L; ++n) {
+            auto const key = wlcy::rem_monic(
+                wlcy::eigen_poly(Q, {{m, 2u * L}, {n, 2u * L}}), phi);
+            auto const it = seen.find(key);
+            std::size_t id;
+            if (it == seen.end()) {
+                id = seen.size();
+                seen.emplace(key, id);
+            } else {
+                id = it->second;
+            }
+            out[(m - 1u) * (L - 1u) + (n - 1u)] = id;
+        }
+    count = seen.size();
+    return out;
+}
+
+} // namespace
+
+// --------------------------------------------------------------------------
+// F1 -- the factorization, and subspace equality.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002E3: damping the source cell is state feedback through "
+          "the input") {
+    long long const p = primes().front();
+    std::vector<long long> const none(IDIM, 0);
+    auto const at_src = damp_on({icell(SRC_I, SRC_J)});
+
+    auto const m0 = wlxr::make_model(NX, NY, p, MU_NUM, MU_DEN, none, D_DEN);
+    auto const ms = wlxr::make_model(NX, NY, p, MU_NUM, MU_DEN, at_src, D_DEN);
+    REQUIRE(m0.ok);
+    REQUIRE(ms.ok);
+    std::size_t const sidx = icell(SRC_I, SRC_J);
+
+    // A - A_0 == B F entrywise, with B = [e_s;0] and F = d(-e_s^T, e_s^T).
+    // Both operators are applied as functions, so the columns are probed.
+    long long const d = ms.d.at(sidx);
+    std::size_t bad = 0;
+    for (std::size_t col = 0; col < DIM; ++col) {
+        auto const e = unit(DIM, col);
+        auto const a1 = wlxr::apply_stacked(ms, e);
+        auto const a0 = wlxr::apply_stacked(m0, e);
+        for (std::size_t row = 0; row < DIM; ++row) {
+            long long const diff = wlxr::subm(a1[row], a0[row], p);
+            // B F has -d at (s, s), +d at (s, n+s) and zero everywhere else.
+            long long want = 0;
+            if (row == sidx && col == sidx) want = wlxr::subm(0, d, p);
+            else if (row == sidx && col == IDIM + sidx) want = d;
+            if (diff != want) ++bad;
+        }
+    }
+    CHECK(bad == 0u);
+    MESSAGE("A - A_0 == B F over F_p: " << (DIM * DIM) << " entries checked, "
+            << bad << " mismatched");
+
+    // The reachable spaces are the SAME SUBSPACE, which equal dimensions
+    // alone would not show.
+    auto basis = [&](wlxr::Model const& m) {
+        wlxr::Echelon ech(p);
+        std::vector<long long> v = unit(DIM, sidx);
+        while (ech.insert(v)) v = wlxr::apply_stacked(m, v);
+        return ech.canonical();
+    };
+    auto const b0 = basis(m0);
+    auto const bs = basis(ms);
+    CHECK(b0.size() == 102u);
+    CHECK(bs.size() == 102u);
+    CHECK(b0 == bs);               // identical reduced row echelon forms
+    MESSAGE("reachable subspaces identical, not merely equidimensional: "
+            << b0.size() << " basis rows, RREF equal: "
+            << std::string(b0 == bs ? "yes" : "no"));
+}
+
+// --------------------------------------------------------------------------
+// F2 + F3 -- the generalization, and the control that makes it non-vacuous.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002E3: adding the source cell to any damping pattern is "
+          "free") {
+    long long const p = primes().front();
+    std::size_t const sidx = icell(SRC_I, SRC_J);
+
+    for (auto const& kc : kcases()) {
+        auto cells = kc.cells;
+        bool const had = std::find(cells.begin(), cells.end(), sidx)
+                         != cells.end();
+        REQUIRE_FALSE(had);
+        auto const without = dim_for(damp_on(cells), p).dim;
+        cells.push_back(sidx);
+        auto const with = dim_for(damp_on(cells), p).dim;
+        CHECK(with == without);                      // F2
+        MESSAGE(kc.name << " -- without the source cell " << without
+                << ", with it " << with);
+    }
+
+    // F3: any OTHER single cell does move the dimension, so F2 is a
+    // statement about the input direction and not about damping generally.
+    std::size_t moved = 0, total = 0;
+    for (std::size_t i = 1; i <= 11u; ++i)
+        for (std::size_t j = 1; j <= 11u; ++j) {
+            if (icell(i, j) == sidx) continue;
+            if ((i + j) % 5u != 0u) continue;        // a sample, for cost
+            ++total;
+            if (dim_for(damp_on({icell(i, j)}), p).dim > 102u) ++moved;
+        }
+    CHECK(total > 10u);
+    CHECK(moved == total);
+    MESSAGE("every one of " << total << " sampled non-source cells increases "
+            "the dimension; the source cell alone does not");
+}
+
+// --------------------------------------------------------------------------
+// S1 + S2 -- the spectral interaction bound.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002E3: the spectral bound predicts the closure before the "
+          "interaction is applied") {
+    constexpr std::size_t L = NX - 1u;            // 12
+    std::size_t nclasses = 0;
+    auto const classes = mode_classes(L, nclasses);
+    CHECK(nclasses == 55u);        // all modes, not only the accessible ones
+
+    std::vector<KCase> cases = kcases();
+    cases.push_back({"undamped", {}});
+
+    for (auto const p : split_primes()) {
+        for (auto const& kc : cases) {
+            // J = [e_s, e_c...], as grid coordinates for the modal side.
+            std::vector<std::pair<std::size_t, std::size_t>> pts{
+                {SRC_I, SRC_J}};
+            for (std::size_t i = 1; i <= 11u; ++i)
+                for (std::size_t j = 1; j <= 11u; ++j)
+                    if (std::find(kc.cells.begin(), kc.cells.end(),
+                                  icell(i, j)) != kc.cells.end())
+                        pts.push_back({i, j});
+
+            auto const sb = wlxr::spectral_bound(L, p, pts, classes,
+                                                 nclasses);
+            REQUIRE(sb.ok);
+            CHECK(sb.distinct_in_fp);
+
+            // The same quantity the hard way, in the same field.
+            auto const m = wlxr::make_model(NX, NY, p, MU_NUM, MU_DEN,
+                                            damp_on(kc.cells), D_DEN);
+            REQUIRE(m.ok);
+            std::vector<std::vector<long long>> seeds;
+            seeds.push_back(unit(IDIM, icell(SRC_I, SRC_J)));
+            for (auto const c : kc.cells) seeds.push_back(unit(IDIM, c));
+            auto const span = wlxr::span_sum_dim(m, seeds);
+
+            CHECK(sb.dim == span.dim);            // S1
+
+            if (p == split_primes().front()) {
+                // S2: sharper than adding the individual Krylov dimensions.
+                std::size_t h2 = 0;
+                for (auto const& sd : seeds)
+                    h2 += wlxr::krylov_K_dim(m, sd).dim;
+                CHECK(sb.dim <= h2);
+                MESSAGE(kc.name << " -- spectral bound " << sb.dim
+                        << ", span sum " << span.dim << ", H2 sum of Krylov "
+                        << "dimensions " << h2 << ", cost " << sb.mulmod
+                        << " vs " << span.mulmod << " modular products");
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------
+// C1 -- closing the certification gap where it can be closed.
+//
+// The review's methodological point is correct: Gaussian elimination over F_p
+// is exact over F_p, and rank over F_p <= rank over Q, so every figure in
+// 002E2 is a LOWER bound on the rational answer. Agreement across primes is
+// evidence, not a proof.
+//
+// Two things are done about it here.
+//
+//   (a) On grids small enough for exact rational arithmetic, the SAME
+//       dimensions are recomputed over Q with Fractions, by an independent
+//       implementation in another language (bench/op_rational_reach.py). The
+//       figures below are its output, hardcoded, and checked here against the
+//       modular computation. Agreement on every case closes the certificate
+//       on those grids.
+//
+//   (b) For the UNDAMPED case the certificate closes at any size, because
+//       2 * #{distinct eigenvalues} is a rigorous rational UPPER bound -- the
+//       Krylov space lies in the span of the spectral projections of b, there
+//       is one per distinct eigenvalue, and the second-order factorization
+//       doubles it. The modular figure meets that bound exactly, so 102 on
+//       13x13 is certified over Q and not merely bounded from below.
+//
+// What this does NOT settle: the damped figures on 13x13 (128, 146, 182 and
+// the rest) remain modular lower bounds with 2 dim V as their only rational
+// upper bound, which is not tight for E3 and E6. The annihilating-polynomial
+// certificate the review proposes is not implemented here.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002E3: modular dimensions agree with exact rational ones") {
+    struct Case {
+        std::size_t grid;                 // ambient grid side
+        std::string name;
+        std::vector<std::size_t> cells;   // interior indices
+        std::size_t src;
+        std::size_t dim_Q;                // from bench/op_rational_reach.py
+    };
+    std::vector<Case> cases;
+    // 7x7 grid, 5x5 interior, source at interior index 11 (grid (3,2)).
+    cases.push_back({7, "5x5 undamped", {}, 11, 22});
+    cases.push_back({7, "5x5 source cell", {11}, 11, 22});
+    cases.push_back({7, "5x5 one other cell", {18}, 11, 36});
+    cases.push_back({7, "5x5 two cells", {6, 24}, 11, 46});
+    std::vector<std::size_t> ring5;
+    for (std::size_t i = 0; i < 5u; ++i)
+        for (std::size_t j = 0; j < 5u; ++j)
+            if (i == 0u || i == 4u || j == 0u || j == 4u)
+                ring5.push_back(i * 5u + j);
+    cases.push_back({7, "5x5 ring of 16", ring5, 11, 30});
+    // 9x9 grid, 7x7 interior, source at interior index 23 (grid (4,3)).
+    cases.push_back({9, "7x7 undamped", {}, 23, 42});
+    cases.push_back({9, "7x7 source cell", {23}, 23, 42});
+    cases.push_back({9, "7x7 one other cell", {32}, 23, 84});
+    cases.push_back({9, "7x7 two cells", {8, 40}, 23, 72});
+
+    for (auto const& c : cases) {
+        std::size_t const idim = (c.grid - 2u) * (c.grid - 2u);
+        for (auto const p : primes()) {
+            std::vector<long long> d(idim, 0);
+            for (auto const x : c.cells) d.at(x) = D_NUM;
+            auto const m = wlxr::make_model(c.grid, c.grid, p, MU_NUM, MU_DEN,
+                                            d, D_DEN);
+            REQUIRE(m.ok);
+            auto const r = wlxr::krylov_dim_exact(m,
+                               unit(2u * idim, c.src));
+            CHECK(r.dim == c.dim_Q);       // modular == rational
+        }
+        MESSAGE(c.name << " -- dim over Q " << c.dim_Q
+                << ", dim over F_p the same over 4 primes");
+    }
+
+    // (b) The undamped certificate at full size: the modular figure meets the
+    // rational upper bound 2 * #distinct, so it is exact over Q.
+    std::size_t const upper = 2u * distinct_eigenvalues(NX, NY, SRC_I, SRC_J);
+    std::size_t const lower = dim_for(std::vector<long long>(IDIM, 0),
+                                      primes().front()).dim;
+    CHECK(lower == upper);
+    CHECK(upper == 102u);
+    MESSAGE("13x13 undamped -- rational upper bound 2 x 51 = " << upper
+            << ", modular lower bound " << lower
+            << "; the two meet, so 102 is certified over Q");
 }

@@ -47,6 +47,7 @@
 //
 // Nothing here uses a tolerance, a norm or a threshold.
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -238,6 +239,23 @@ struct Echelon {
     }
 
     std::size_t rank() const { return rows.size(); }
+
+    // The rows in reduced row echelon form, ordered by pivot column. Two
+    // subspaces of the same ambient space are EQUAL iff their canonical
+    // forms are identical, so this is what distinguishes "same dimension"
+    // from "same space".
+    std::vector<std::vector<long long>> canonical() const {
+        std::vector<std::size_t> order(rows.size());
+        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+        std::sort(order.begin(), order.end(),
+                  [this](std::size_t a, std::size_t b) {
+                      return pivots[a] < pivots[b];
+                  });
+        std::vector<std::vector<long long>> out;
+        out.reserve(rows.size());
+        for (auto const i : order) out.push_back(rows[i]);
+        return out;
+    }
 };
 
 struct ExactDim {
@@ -354,6 +372,136 @@ inline std::size_t accessible_modes(std::size_t nx, std::size_t ny,
         }
     }
     return count;
+}
+
+
+// --------------------------------------------------------------------------
+// WL-OP-002E3 -- the spectral interaction bound.
+//
+// For a diagonalizable spatial operator the smallest K-invariant subspace
+// containing the columns of J is the sum of the spectral projections, so
+//
+//     dim K(K, J) = sum_lambda rank(P_lambda J),
+//
+// which can be SHARPER than adding each column's own Krylov dimension because
+// it charges overlapping spectral directions once. Computing it needs the
+// eigenvectors, and the eigenvectors are sines, so the arithmetic is done in
+// a prime for which the relevant root of unity EXISTS: p = 1 (mod Q) makes
+// Phi_Q split in F_p and gives a genuine zeta of order Q there.
+//
+// phi_{m,n}(i,j) is proportional to S(m i) S(n j) with S(k) = zeta^k -
+// zeta^-k; the omitted factor (2i)^-2 is shared by every entry of every
+// matrix below and so cannot change any rank.
+// --------------------------------------------------------------------------
+
+// An element of order exactly Q in F_p, or 0 if p is not 1 mod Q.
+inline long long root_of_unity(long long p, std::size_t Q) {
+    if (Q == 0u || (p - 1) % static_cast<long long>(Q) != 0) return 0;
+    long long const cofactor = (p - 1) / static_cast<long long>(Q);
+    for (long long a = 2; a < 1000; ++a) {
+        long long const z = powm(a, cofactor, p);
+        if (z == 1) continue;
+        // Order divides Q; reject anything whose order is a proper divisor.
+        bool proper = false;
+        for (std::size_t r = 2; r <= Q; ++r) {
+            if (Q % r != 0u) continue;
+            if (powm(z, static_cast<long long>(Q / r), p) == 1) {
+                proper = true;
+                break;
+            }
+        }
+        if (!proper && powm(z, static_cast<long long>(Q), p) == 1) return z;
+    }
+    return 0;
+}
+
+// S(k) = zeta^k - zeta^-k.
+inline long long sine_fp(long long zeta, std::size_t Q, std::size_t k,
+                         long long p) {
+    std::size_t const e = k % Q;
+    long long const a = powm(zeta, static_cast<long long>(e), p);
+    long long const b = powm(zeta, static_cast<long long>((Q - e) % Q), p);
+    return subm(a, b, p);
+}
+
+struct SpectralBound {
+    std::size_t dim = 0;          // sum_lambda rank(P_lambda J)
+    std::size_t classes = 0;      // distinct eigenvalues considered
+    std::size_t modes = 0;        // modes enumerated
+    std::size_t mulmod = 0;       // cost of the rank work
+    bool distinct_in_fp = false;  // the class values stay distinct mod p
+    bool ok = false;
+};
+
+// sum_lambda rank(P_lambda J) for a SQUARE grid, J = [e_s, e_c...].
+// `classes` must map each mode (m,n) to a class id; it is supplied by the
+// caller so that class identification stays exact over Z and independent of
+// p (the cyclotomic reduction of 002C2), while only the ranks use F_p.
+inline SpectralBound spectral_bound(
+        std::size_t L, long long p,
+        std::vector<std::pair<std::size_t, std::size_t>> const& cells,
+        std::vector<std::size_t> const& class_of,
+        std::size_t class_count) {
+    SpectralBound r;
+    std::size_t const Q = 2u * L;
+    long long const zeta = root_of_unity(p, Q);
+    if (zeta == 0) return r;
+    std::size_t const nmodes = (L - 1u) * (L - 1u);
+    if (class_of.size() != nmodes) return r;
+
+    // Group the modes by class.
+    std::vector<std::vector<std::pair<std::size_t, std::size_t>>>
+            members(class_count);
+    for (std::size_t m = 1; m < L; ++m)
+        for (std::size_t n = 1; n < L; ++n) {
+            std::size_t const id = class_of[(m - 1u) * (L - 1u) + (n - 1u)];
+            if (id >= class_count) return r;
+            members[id].push_back({m, n});
+        }
+
+    // The eigenvalues must stay distinct in F_p for the projections to be
+    // well defined there. lambda/mu = z^m + z^-m + z^n + z^-n - 4.
+    std::vector<long long> vals;
+    vals.reserve(class_count);
+    for (auto const& mem : members) {
+        if (mem.empty()) return r;
+        auto const& f = mem.front();
+        long long v = subm(0, 4 % p, p);
+        for (std::size_t const e : {f.first, Q - f.first, f.second,
+                                    Q - f.second}) {
+            v = addm(v, powm(zeta, static_cast<long long>(e % Q), p), p);
+        }
+        vals.push_back(v);
+    }
+    std::vector<long long> sorted = vals;
+    std::sort(sorted.begin(), sorted.end());
+    r.distinct_in_fp = std::adjacent_find(sorted.begin(), sorted.end())
+                       == sorted.end();
+
+    std::size_t const before = g_mulmod;
+    std::size_t total = 0;
+    for (auto const& mem : members) {
+        // The g x (1+k) matrix of mode amplitudes at the source and at each
+        // damped cell; its rank is rank(P_lambda J).
+        Echelon ech(p);
+        for (auto const& c : cells) {
+            std::vector<long long> col;
+            col.reserve(mem.size());
+            for (auto const& mn : mem) {
+                col.push_back(mulm(sine_fp(zeta, Q, mn.first * c.first, p),
+                                   sine_fp(zeta, Q, mn.second * c.second, p),
+                                   p));
+            }
+            ech.insert(col);
+        }
+        total += ech.rank();
+    }
+    r.dim = total;
+    r.classes = class_count;
+    r.modes = nmodes;
+    r.mulmod = g_mulmod - before;
+    r.ok = true;
+    return r;
 }
 
 } // namespace wlxr
