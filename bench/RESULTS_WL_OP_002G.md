@@ -122,9 +122,15 @@ per-step advantage, not the setup, is what a many-channel problem erodes.
 - 002G alone: **5/5 cases, 444 assertions**, both precisions, RC 0.
 - Full suite, double: **230/230 cases, 2,670 assertions**, RC 0.
 - Full suite, float: **230/230 cases, 2,673 assertions**, RC 0.
+- CI, both jobs green on `67f62b4`, its guard reporting
+  `executed 230 test cases; assertions: root=2670 build=2670` and
+  `exit without the fixture: 1`.
 - Exactly +5 cases and +444 assertions over 002C2's 225 / 2,226, so nothing
-  else moved. The standing 3-assertion float/double gap, logged as open in
-  002C2 and predating this work, is unchanged.
+  else moved. The standing 3-assertion gap, logged as open in 002C2 and
+  predating this work, is unchanged in size -- but CI has switched sides:
+  it reported the float figure at `887803f` and the double figure here, with
+  nothing in that region changed. 002C2's open item is corrected accordingly:
+  the gap tracks the toolchain, not the precision.
 - Zero warnings at the project's full `-Werror` set in both builds.
 
 ## What is not established

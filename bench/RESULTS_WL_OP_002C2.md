@@ -352,7 +352,17 @@ adds one full suite run to each CI job.
   traced to the fixture lookup and fixed, these three are not accounted for.
   They are not precision-conditional tolerances, which do not change counts;
   the likely class is a convergence loop that emits an assertion per iteration
-  and terminates a step earlier or later. It is logged, not closed. The new CI
+  and terminates a step earlier or later. It is logged, not closed.
+
+  **Updated at 002G, and the update corrects the sentence above.** At commit
+  `67f62b4` the same CI workflow reported 2,670 -- the DOUBLE figure -- where
+  at `887803f` it reported the float one, with nothing in that region of the
+  suite changed in between. So the three assertions do not track precision at
+  all; CI simply landed on the other side of the same build-sensitive branch,
+  presumably after a runner image moved. That makes "CI reports the float
+  figure" wrong as a general statement, and makes the toolchain, not the
+  precision, the thing the branch depends on -- the same lesson as the
+  53/55/56 bit-count result above. Still not localized to a specific case. The new CI
   guard checks that the count agrees between working directories, which is the
   property it was written to protect; it does not check agreement across
   builds, and after this result that would be the wrong thing to assert.
