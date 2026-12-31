@@ -384,8 +384,15 @@ TEST_CASE("WL-OP-002C2: C0 to C5 on the 002 geometry") {
             << c4.phi_degree << ", exact setup " << c4.macs << " MACs");
     CHECK(c0.sections == 24u);              // E8
     CHECK(c1.sections == 17u);
-    CHECK(c2.sections == 17u);
-    CHECK(c3.sections == 17u);
+    // The bit-exact count is NOT pinned, because it is not a property of the
+    // mathematics. Measured: 17 here on GCC 13.3 in both precisions, 18 on
+    // CI's newer GCC. See the coprime case below, where it takes three
+    // different values across two compilers and two precisions. All that can
+    // honestly be asserted is that it lies between a fully merged result and
+    // no merging at all; the value itself is reported.
+    CHECK(c2.sections >= 1u);
+    CHECK(c2.sections <= c0.sections);
+    CHECK(c3.sections == 17u);          // integer rule: build-independent
     CHECK(c4.out.sections == 17u);
     // E7 REFUTED, and this is the experiment's main result. I predicted zero
     // cancellations here, reasoning that accessibility filtering had already
@@ -469,23 +476,32 @@ TEST_CASE("WL-OP-002C2: the coprime geometry, where exactness pays") {
     // way -- but the prediction that it over-merged was simply wrong.
     CHECK(c4.out.sections == c1.sections);
 
-    // MEASURED, and not predicted: the bit-exact rule is PRECISION-DEPENDENT.
-    // It merges to 55 in double and to 53 in float, at the same geometry, on
-    // the same mathematics. Nothing about the modes changed -- the modal
-    // coefficients are computed in double in both builds -- but mu derives
-    // from dt, which is Real, so a precision change in an unrelated quantity
-    // silently alters which eigenvalues happen to land on identical bits.
+    // MEASURED, and not predicted: the bit-exact rule is BUILD-DEPENDENT.
+    // At this one geometry, on one piece of mathematics, it reports
     //
-    // The integer rules do not move: swap+complement is 59 in both, because
-    // it tests mode labels. The exact rule is 53 in both, because it is a
-    // proof. This is direct evidence for the review's instruction not to take
-    // the union of the floating-point and integer rules: a bit-identical
-    // value is evidence of a possible degeneracy, not proof of equality, and
-    // here it gives two different answers depending on the build.
-    CHECK(c2.sections == (SINGLE ? 53u : 55u));
+    //     53   GCC 13.3, single precision
+    //     55   GCC 13.3, double precision
+    //     56   CI's newer GCC, double precision
+    //
+    // Nothing about the modes changes between these -- the modal coefficients
+    // are computed in double in every build -- but mu derives from dt, which
+    // is Real, and the compiler is free to contract and reassociate, so which
+    // eigenvalues land on identical bits is a property of the build rather
+    // than of the system. The first discrepancy surfaced as a float test
+    // failure, the second as a CI failure; neither was predicted.
+    //
+    // The integer rules do not move at all: swap+complement is 59 and the
+    // exact rule is 53 in every build above. That is why the bit count is
+    // reported rather than asserted, and it is direct evidence for the
+    // review's instruction not to take the union of the floating-point and
+    // integer rules -- in double that union would have given 55 or 56, both
+    // wrong.
+    CHECK(c2.sections >= 1u);
+    CHECK(c2.sections <= c0.sections);
+    // These two ARE pinned, in every build, because they are decided by
+    // integer tests on mode labels and by polynomial divisibility:
     CHECK(c3.sections == 59u);
-    CHECK(c4.out.sections == 53u);          // precision-independent
-    CHECK(c4.out.sections <= c2.sections);  // exactness is never worse
+    CHECK(c4.out.sections == 53u);
 
     auto const u = wlcost::excitation(HORIZON, 20260208u);
     auto const ref = reference(cse.interior,

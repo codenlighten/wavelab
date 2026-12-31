@@ -32,7 +32,7 @@ been computed anywhere. Three of the blind ones were refuted.
 | Exact setup | **1,368** MACs; dense Jacobi on the same interior is 330,809,160 — **241,820×** |
 | Conductor cost | deg Φ₂₄ = **8**, deg Φ₄₈ = **16**, deg Φ₁₂ = **4** |
 | Coprime geometry, 90 modes | arithmetic 59 → bit 55 → **exact 53** → **52** with cancellation |
-| The bit-exact rule's answer, same geometry, double vs float | **55 vs 53** — it is precision-dependent; the exact rule is 53 in both |
+| The bit-exact rule's answer at one geometry | **53, 55 and 56** across two compilers and two precisions; the exact rule is **53** in every one |
 
 The two results that matter most are both refutations of my own predictions,
 and both go the same way: **there is more exploitable structure than I
@@ -171,26 +171,38 @@ right. The exact method settles it:
 | **cyclotomic** | **53** | **proven** |
 | **cyclotomic + cancellation** | **52** | **proven** |
 
-### The bit-exact rule gives a different answer in a different build
+### The bit-exact rule gives a different answer in every build
 
-This was measured, not predicted, and it is the sharpest evidence in the
-experiment. The float suite failed on `c2.sections == 55`: the bit-exact rule
-merges to **55 in double and 53 in float**, at the same geometry, on the same
-mathematics. Nothing about the modes changed — the modal coefficients are
-computed in double in *both* builds — but `mu` derives from `dt`, which is
-`Real`, so changing the precision of an unrelated quantity silently alters
-which eigenvalues happen to land on identical bits.
+This was measured, not predicted, it surfaced twice, and it is the sharpest
+evidence in the experiment. First the float suite failed on
+`c2.sections == 55`. Then, after that was recorded as a precision effect, CI
+failed on the precision-aware version too — with a third value.
 
-| rule | double | float | why |
-|---|---|---|---|
-| swap + complement | 59 | 59 | integer test on mode labels |
-| bit-identical | **55** | **53** | depends on rounding |
-| tolerance 1e-12 | 53 | 53 | depends on the threshold |
-| **cyclotomic** | **53** | **53** | a proof |
+| rule | GCC 13.3 float | GCC 13.3 double | CI GCC double | why |
+|---|---|---|---|---|
+| swap + complement | 59 | 59 | **59** | integer test on mode labels |
+| bit-identical | **53** | **55** | **56** | depends on the build |
+| tolerance 1e-12 | 53 | 53 | 53 | depends on the threshold |
+| **cyclotomic** | **53** | **53** | **53** | a proof |
 
-So the bit test was not merely uncertified; at this geometry it was *wrong* in
-double, and accidentally right in float. The two rules that do not move are
-the two that test integers.
+One geometry, one piece of mathematics, and the bit-exact rule reports three
+different counts. Nothing about the modes changes between the three — the
+modal coefficients are computed in double in every build — but `mu` derives
+from `dt`, which is `Real`, and the compiler is free to contract and
+reassociate, so *which eigenvalues land on identical bits is a property of the
+build rather than of the system.* The same effect appeared at the 002
+geometry, where the bit rule gives 17 on GCC 13.3 and 18 on CI's GCC.
+
+The bit count is therefore **reported, not asserted**, in the test: it is not
+a property of the mathematics, and pinning it would be pinning the toolchain.
+The two rules that never move are the two that test integers.
+
+This also corrects 002C. That experiment reported the bit rule finding 13
+degeneracies the arithmetic rule missed at a coprime geometry and concluded
+"neither rule dominates". The first half stands — there really are
+degeneracies beyond swap and complement, as the exact method now proves. The
+conclusion does not: the bit rule was never a competing rule, it was a reading
+of the toolchain.
 
 **E11 held**: exact ≤ bit (53 ≤ 55) and exact < arithmetic (53 < 59). Relative
 error **1.69e-14**, unchanged by cancellation.
@@ -204,8 +216,9 @@ prediction that it over-merged **here** was simply wrong.
 
 This vindicates the review's instruction not to take the union of the
 floating-point and integer rules, and more strongly than the review put it. In
-double the union of bit (55) and arithmetic (59) would have given 55 — the
-*wrong* answer. The exact method gives 53 with a proof, in both precisions.
+double the union would have given 55 locally and 56 in CI — both *wrong*, and
+wrong by different amounts. The exact method gives 53 with a proof, in every
+build.
 
 ---
 
@@ -242,6 +255,12 @@ no extra compression beyond what the bit test had already found.
   precisions.
 - C5's per-step cost, measured: **28 MACs/step against the stencil's 803 —
   28.6786×**.
+- One CI build failure on the way, fixed not suppressed:
+  `-Werror=null-dereference` on `p[2]` in the sabotage case, which GCC 13.3
+  does not reproduce locally.
+- Round four, after CI rejected the precision-aware pin on the bit count with
+  a third value: the bit count is now reported rather than asserted. **6/6,
+  85 assertions**, both precisions.
 - Full suite, double: **225/225 cases, 2,225/2,225 assertions**, RC 0.
 - Full suite, float: **225/225 cases, 2,228/2,228 assertions**, RC 0.
 
