@@ -351,7 +351,7 @@ TEST_CASE("WL-OP-002E: spatial and stacked corrections agree, and their cost") {
             auto const rf = wlpc::lu_factor(R);
             REQUIRE(rf.ok);
             wlpc::CVec rb(2u * sd.n, wlpc::Cplx(0.0, 0.0));
-            rb[src] = 1.0;
+            rb.at(src) = 1.0;
             auto const rx = wlpc::lu_solve(rf, rb);
             double const ident = relc(rx[prb], z * truth);
             MESSAGE(cf.name << ": resolvent identity residual " << ident);
@@ -426,7 +426,7 @@ TEST_CASE("WL-OP-002E: one damped cell makes the state space full") {
     }
 
     std::vector<double> b(2u * n, 0.0);
-    b[cell(4, 3)] = 1.0;
+    b.at(cell(4, 3)) = 1.0;
 
     // The EXACT answer for the undamped operator, from the integer
     // accessibility law: a mode (m, n) is excited by a source at (sx, sy)

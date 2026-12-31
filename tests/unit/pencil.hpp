@@ -111,8 +111,11 @@ inline LU lu_factor(CMtx A) {
 
 inline CVec lu_solve(LU const& f, CVec const& rhs) {
     std::size_t const n = f.lu.size();
+    if (n == 0u) return {};
     CVec x(n, Cplx(0.0, 0.0));
-    for (std::size_t i = 0; i < n; ++i) x[i] = rhs[f.piv[i]];
+    // at(): GCC 15 cannot prove the buffer is non-null here and the
+    // project builds with -Werror=null-dereference. n > 0 is guarded above.
+    for (std::size_t i = 0; i < n; ++i) x.at(i) = rhs.at(f.piv[i]);
     for (std::size_t i = 1; i < n; ++i)
         for (std::size_t j = 0; j < i; ++j) {
             x[i] -= f.lu[i][j] * x[j];
@@ -227,14 +230,15 @@ inline Cplx transfer_direct(Spatial const& s, Cplx z, std::size_t src,
                             std::size_t prb, int zpow,
                             unsigned long long& macs, double* growth) {
     unsigned long long const t0 = wlcost::g_macs;
+    if (s.n == 0u) return Cplx(0.0, 0.0);
     auto const Q = pencil(s, z);
     auto const f = lu_factor(Q);
     if (growth) *growth = f.growth;
     if (!f.ok) { macs += wlcost::g_macs - t0; return Cplx(0.0, 0.0); }
     CVec b(s.n, Cplx(0.0, 0.0));
-    b[src] = 1.0;
+    b.at(src) = 1.0;
     auto const x = lu_solve(f, b);
-    Cplx out = x[prb];
+    Cplx out = x.at(prb);
     for (int k = 0; k < zpow; ++k) out *= z;
     macs += wlcost::g_macs - t0;
     return out;
@@ -273,30 +277,31 @@ inline BaseFactor base_factor(Spatial const& s0, Cplx z, std::size_t src,
                               std::vector<std::size_t> const& cells) {
     BaseFactor bf;
     unsigned long long const t0 = wlcost::g_macs;
+    if (s0.n == 0u || cells.empty()) return bf;
     bf.cells = cells;
     auto const Q0 = pencil(s0, z);
     bf.f = lu_factor(Q0);
     if (!bf.f.ok) { bf.macs = wlcost::g_macs - t0; return bf; }
 
     CVec b(s0.n, Cplx(0.0, 0.0));
-    b[src] = 1.0;
+    b.at(src) = 1.0;
     bf.Qb = lu_solve(bf.f, b);
-    bf.cQb = bf.Qb[prb];
+    bf.cQb = bf.Qb.at(prb);
     std::size_t const k = cells.size();
     bf.UQb.assign(k, Cplx(0.0, 0.0));
-    for (std::size_t a = 0; a < k; ++a) bf.UQb[a] = bf.Qb[cells[a]];
+    for (std::size_t a = 0; a < k; ++a) bf.UQb.at(a) = bf.Qb.at(cells[a]);
 
     CVec c(s0.n, Cplx(0.0, 0.0));
-    c[prb] = 1.0;
+    c.at(prb) = 1.0;
     auto const cQ = lu_solve_transpose(Q0, c);
     bf.cQU.assign(k, Cplx(0.0, 0.0));
-    for (std::size_t a = 0; a < k; ++a) bf.cQU[a] = cQ[cells[a]];
+    for (std::size_t a = 0; a < k; ++a) bf.cQU.at(a) = cQ.at(cells[a]);
 
     bf.UQU.assign(k, CVec(k, Cplx(0.0, 0.0)));
     bf.QU.assign(s0.n, CVec(k, Cplx(0.0, 0.0)));
     for (std::size_t a = 0; a < k; ++a) {
         CVec e(s0.n, Cplx(0.0, 0.0));
-        e[cells[a]] = 1.0;
+        e.at(cells[a]) = 1.0;
         auto const col = lu_solve(bf.f, e);
         for (std::size_t i = 0; i < s0.n; ++i) bf.QU[i][a] = col[i];
         for (std::size_t r = 0; r < k; ++r) bf.UQU[r][a] = col[cells[r]];
@@ -410,6 +415,7 @@ inline Correction woodbury_stacked(Spatial const& s0, Cplx z, std::size_t src,
     Correction r;
     unsigned long long const t0 = wlcost::g_macs;
     std::size_t const n = s0.n, k = cells.size();
+    if (n == 0u || k == 0u || delta.size() != k) return r;
     auto const R0 = stacked_resolvent_matrix(s0, z);
     auto const f = lu_factor(R0);
     if (!f.ok) { r.macs = wlcost::g_macs - t0; return r; }
@@ -420,14 +426,14 @@ inline Correction woodbury_stacked(Spatial const& s0, Cplx z, std::size_t src,
     std::vector<CVec> Qe(k);
     for (std::size_t a = 0; a < k; ++a) {
         CVec e(2u * n, Cplx(0.0, 0.0));
-        e[cells[a]] = delta[a];
+        e.at(cells[a]) = delta[a];
         Qe[a] = lu_solve(f, e);
     }
     CVec bvec(2u * n, Cplx(0.0, 0.0));
-    bvec[src] = 1.0;
+    bvec.at(src) = 1.0;
     auto const Qb = lu_solve(f, bvec);
     CVec cvec(2u * n, Cplx(0.0, 0.0));
-    cvec[prb] = 1.0;
+    cvec.at(prb) = 1.0;
     // cQ = M_0^{-T} c, so cQ . x = c^T M_0^{-1} x for any x.
     auto const cQ = lu_solve_transpose(R0, cvec);
 
@@ -435,7 +441,8 @@ inline Correction woodbury_stacked(Spatial const& s0, Cplx z, std::size_t src,
     CMtx S(k, CVec(k, Cplx(0.0, 0.0)));
     for (std::size_t a = 0; a < k; ++a) {
         for (std::size_t bcol = 0; bcol < k; ++bcol) {
-            Cplx const v = -Qe[bcol][cells[a]] + Qe[bcol][n + cells[a]];
+            Cplx const v = -Qe.at(bcol).at(cells[a])
+                         + Qe.at(bcol).at(n + cells[a]);
             S[a][bcol] = (a == bcol ? Cplx(1.0, 0.0) : Cplx(0.0, 0.0)) - v;
             wlcost::g_macs += 4u;
         }
@@ -445,15 +452,15 @@ inline Correction woodbury_stacked(Spatial const& s0, Cplx z, std::size_t src,
     r.small_growth = sf.growth;
     CVec rhs(k, Cplx(0.0, 0.0));
     for (std::size_t a = 0; a < k; ++a)
-        rhs[a] = -Qb[cells[a]] + Qb[n + cells[a]];
+        rhs.at(a) = -Qb.at(cells[a]) + Qb.at(n + cells[a]);
     auto const y = lu_solve(sf, rhs);
-    Cplx acc = Qb[prb];
+    Cplx acc = Qb.at(prb);
     for (std::size_t a = 0; a < k; ++a) {
         // c^T M_0^{-1} E_a, and E_a is delta[a] on one row -- NOT
         // cQ . Qe[a], which is c^T M_0^{-1} M_0^{-1} E_a, one inverse too
         // many. The first draft had that, and it showed up as a relative
         // error near 1 while the spatial route sat at 5e-16.
-        Cplx const dot = cQ[cells[a]] * delta[a];
+        Cplx const dot = cQ.at(cells[a]) * delta.at(a);
         wlcost::g_macs += 4u;
         acc += dot * y[a];
         wlcost::g_macs += 4u;
@@ -489,6 +496,7 @@ inline double max_abs(CMtx const& A) {
 // Impulse response of the damped stencil, read at one probe.
 inline std::vector<double> impulse(Spatial const& s, std::size_t src,
                                    std::size_t prb, std::size_t steps) {
+    if (s.n == 0u || steps == 0u) return {};
     std::vector<double> u(s.n, 0.0), up(s.n, 0.0), un(s.n, 0.0);
     std::vector<double> out(steps, 0.0);
     for (std::size_t t = 0; t < steps; ++t) {
@@ -498,10 +506,10 @@ inline std::vector<double> impulse(Spatial const& s, std::size_t src,
                 if (s.K[i][j] != 0.0) acc += s.K[i][j] * u[j];
             un[i] = acc;
         }
-        if (t == 0u) un[src] += 1.0;
+        if (t == 0u) un.at(src) += 1.0;
         up = u;
         u = un;
-        out[t] = u[prb];
+        out.at(t) = u.at(prb);
     }
     return out;
 }
