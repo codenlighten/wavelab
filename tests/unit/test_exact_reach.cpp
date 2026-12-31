@@ -951,3 +951,204 @@ TEST_CASE("WL-OP-002E3: modular dimensions agree with exact rational ones") {
             << ", modular lower bound " << lower
             << "; the two meet, so 102 is certified over Q");
 }
+
+// ==========================================================================
+// WL-OP-002E4 -- exact certification.
+//
+// PREDICTIONS FROZEN BEFORE THESE CASES WERE COMPILED.
+//
+// A1  THE ANNIHILATING RELATION EXISTS AND HAS THE MEASURED DEGREE. The
+//     Krylov recurrence terminates in a monic relation A^r b + sum a_j A^j b
+//     = 0 with r equal to the reachable dimension, and Horner evaluation of
+//     that polynomial at the operator returns the zero vector. Over F_p this
+//     is exact. Predicted for every damping pattern.
+//
+// A2  A WRONG CERTIFICATE MUST FAIL. Perturbing any single coefficient, or
+//     truncating the polynomial, must make the residual nonzero. Without
+//     this the verifier could be vacuous -- it is the same discipline that
+//     caught three tests in this repository that could not fail.
+//
+// A3  INTEGER SCALING IS FREE. M = qA has the same reachable space, so the
+//     dimension computed from the integer operator must equal the one from
+//     the rational model. Predicted identical for all patterns.
+//
+// A4  THE REALIZED OPERATOR IS THE SAME OBJECT HERE. The review is right
+//     that the intended rational operator and the realized floating-point
+//     one are different mathematical objects which may have different exact
+//     reachable dimensions, and 002E2 measured them 0.75 ulp apart. The
+//     prediction is that their exact dimensions are nonetheless IDENTICAL.
+//
+//     [The mechanism first written here was WRONG and is recorded because
+//     the measurement corrected it. The claim was that K_realized is
+//     bit-exactly cdt2 * L. The off-diagonal is -- those multiplies are by
+//     exactly 1 against a unit vector -- but the DIAGONAL is not, because K
+//     is recovered as M - I - Bb and that subtraction rounds. All 121
+//     diagonal entries differ from -4*cdt2.
+//
+//     What the measurement then showed is better than the guess: the 121
+//     diagonal offsets take exactly ONE distinct value, so
+//
+//         K_realized = cdt2 * L + eps * I   exactly,
+//
+//     a UNIFORM shift. Adding eps*I moves every eigenvalue by the same
+//     amount, so it preserves every spectral degeneracy exactly, and the
+//     reachable dimension depends on K only through those degeneracies. That
+//     is why the realized dimensions match, and it is checked below as two
+//     separate facts: the off-diagonal bit-exactness, and the diagonal
+//     offsets being a single value.
+//
+//     The reason is specific, not general. It would not survive a
+//     heterogeneous wave speed, where the per-cell multiplies are no longer
+//     by powers of two and the shift would no longer be uniform.]
+//
+// ==========================================================================
+
+// --------------------------------------------------------------------------
+// A1 + A2 -- the certificate, and its falsifiability.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002E4: the annihilating polynomial verifies, and a corrupted "
+          "one does not") {
+    long long const p = primes().front();
+    std::size_t const src = icell(SRC_I, SRC_J);
+
+    std::vector<KCase> cases = kcases();
+    cases.push_back({"undamped", {}});
+
+    for (auto const& kc : cases) {
+        auto const m = wlxr::make_model(NX, NY, p, MU_NUM, MU_DEN,
+                                        damp_on(kc.cells), D_DEN);
+        REQUIRE(m.ok);
+        auto const dep = wlxr::krylov_dependence(m, src);
+        REQUIRE(dep.ok);
+        auto const dim = wlxr::krylov_dim_exact(m, unit(DIM, src)).dim;
+
+        // A1: the degree is the dimension, and the relation holds.
+        CHECK(dep.degree == dim);
+        auto const res = wlxr::annihilator_residual(m, src, dep.coeffs);
+        bool zero = true;
+        for (auto const x : res) if (x != 0) zero = false;
+        CHECK(zero);
+
+        // A2: corrupt one coefficient at a time -- every corruption must be
+        // caught. Also a truncation, which a sloppy verifier would miss.
+        std::size_t caught = 0, tried = 0;
+        std::vector<std::size_t> spots{0u, dep.degree / 2u, dep.degree - 1u};
+        for (auto const j : spots) {
+            for (long long delta : {1LL, -1LL, 12345LL}) {
+                auto bad = dep.coeffs;
+                bad[j] = wlxr::addm(bad[j], ((delta % p) + p) % p, p);
+                ++tried;
+                auto const r2 = wlxr::annihilator_residual(m, src, bad);
+                bool nz = false;
+                for (auto const x : r2) if (x != 0) nz = true;
+                if (nz) ++caught;
+            }
+        }
+        {
+            auto trunc = dep.coeffs;
+            trunc.pop_back();
+            ++tried;
+            auto const r3 = wlxr::annihilator_residual(m, src, trunc);
+            bool nz = false;
+            for (auto const x : r3) if (x != 0) nz = true;
+            if (nz) ++caught;
+        }
+        CHECK(caught == tried);
+        MESSAGE(kc.name << " -- annihilating polynomial of degree "
+                << dep.degree << " verifies; " << caught << " of " << tried
+                << " corrupted certificates rejected");
+    }
+}
+
+// --------------------------------------------------------------------------
+// A4 -- the realized floating-point operator, treated as the exact dyadic
+// object it is.
+// --------------------------------------------------------------------------
+TEST_CASE("WL-OP-002E4: the realized operator has the same exact dimensions") {
+    using namespace wavelab;
+    long long const p = primes().front();
+    std::size_t const src = icell(SRC_I, SRC_J);
+
+    auto const g = wltc::make_grid2(static_cast<Index>(NX),
+                                    static_cast<Index>(NY));
+    auto const med0 = Medium<2>::uniform(g, Real{1}, Real{0});
+    double const dt = 0.4 * static_cast<double>(cfl_dt_max<2>(g, med0.max_c()));
+    double const alpha = (static_cast<double>(D_NUM)
+                          / static_cast<double>(D_DEN)) / dt;
+
+    struct Pat { std::string name; std::vector<std::size_t> cells;
+                 std::size_t want; };
+    std::vector<Pat> pats = {
+        {"undamped", {}, 102u},
+        {"one damped cell", {icell(6, 6)}, 128u},
+        {"two separated", {icell(3, 3), icell(9, 9)}, 168u},
+        {"cluster of 5", {icell(6, 6), icell(5, 6), icell(7, 6), icell(6, 5),
+                          icell(6, 7)}, 146u},
+    };
+
+    bool checked_scalar = false;
+    for (auto const& pat : pats) {
+        std::vector<double> a(IDIM, 0.0);
+        for (auto const c : pat.cells) a.at(c) = alpha;
+        auto const sd = wlpc::extract_spatial(static_cast<Index>(NX),
+                                              static_cast<Index>(NY), a);
+        REQUIRE(sd.ok);
+        REQUIRE(sd.n == IDIM);
+
+        if (!checked_scalar) {
+            // Two separate facts. (1) Every OFF-diagonal entry is bit-exactly
+            // cdt2 or zero. (2) The diagonal offsets K[c][c] + 4*cdt2 take a
+            // single value, so K = cdt2*L + eps*I exactly.
+            double cdt2 = 0.0;
+            for (std::size_t r = 0; r < IDIM && cdt2 == 0.0; ++r)
+                for (std::size_t c = 0; c < IDIM; ++c)
+                    if (r != c && sd.K[r][c] != 0.0) { cdt2 = sd.K[r][c];
+                                                        break; }
+            REQUIRE(cdt2 != 0.0);
+            std::size_t off = 0;
+            std::set<double> offsets;
+            for (std::size_t i = 1; i <= 11u; ++i)
+                for (std::size_t j = 1; j <= 11u; ++j) {
+                    std::size_t const c = icell(i, j);
+                    offsets.insert(sd.K[c][c] - (-4.0 * cdt2));
+                    for (std::size_t r = 0; r < IDIM; ++r) {
+                        if (r == c) continue;        // diagonal handled above
+                        double want = 0.0;
+                        if ((i > 1u && r == icell(i - 1u, j))
+                            || (i < 11u && r == icell(i + 1u, j))
+                            || (j > 1u && r == icell(i, j - 1u))
+                            || (j < 11u && r == icell(i, j + 1u)))
+                            want = cdt2;
+                        if (sd.K[r][c] != want) ++off;
+                    }
+                }
+            CHECK(off == 0u);               // off-diagonal bit-exact
+            CHECK(offsets.size() == 1u);    // a UNIFORM diagonal shift
+            double const eps = *offsets.begin();
+            double const ulp = SINGLE ? 1.1920928955078125e-07
+                                      : 2.220446049250313e-16;
+            MESSAGE("realized K = cdt2 * L + eps * I exactly, cdt2 = "
+                    << cdt2 << ", one distinct diagonal offset eps = " << eps
+                    << " (" << (eps / ulp) << " ulp), off-diagonal mismatches "
+                    << off);
+            checked_scalar = true;
+        }
+
+        // The realized stacked operator, converted to F_p exactly.
+        std::vector<std::vector<long long>> A(DIM,
+                std::vector<long long>(DIM, 0));
+        for (std::size_t i = 0; i < IDIM; ++i) {
+            for (std::size_t j = 0; j < IDIM; ++j)
+                A[i][j] = wlxr::double_mod(sd.K[i][j], p);
+            A[i][i] = wlxr::addm(A[i][i],
+                                 wlxr::double_mod(2.0 - sd.d[i], p), p);
+            A[i][IDIM + i] = wlxr::double_mod(-(1.0 - sd.d[i]), p);
+            A[IDIM + i][i] = 1 % p;
+        }
+        auto const r = wlxr::krylov_dim_rows(A, src, p);
+        CHECK(r.dim == pat.want);
+        MESSAGE(pat.name << " -- realized floating-point operator, exact "
+                "dimension " << r.dim << "; intended rational model "
+                << pat.want);
+    }
+}

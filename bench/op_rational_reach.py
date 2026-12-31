@@ -68,8 +68,9 @@ def run(nside, label, patterns):
         print(f"{label} {name}: dim_Q = {dim} of {2*n}  ({time.time()-t0:.1f}s)",
               flush=True)
 
-# 5x5 interior (7x7 grid), source at interior (2,1); L = 6
-run(5, "5x5 interior", [
+def main():
+    # 5x5 interior (7x7 grid), source at interior (2,1); L = 6
+    run(5, "5x5 interior", [
     ("undamped", [], 2*5+1),
     ("source cell", [2*5+1], 2*5+1),
     ("one other cell", [3*5+3], 2*5+1),
@@ -77,10 +78,14 @@ run(5, "5x5 interior", [
     ("ring of 16", [i*5+j for i in range(5) for j in range(5)
                     if i in (0,4) or j in (0,4)], 2*5+1),
 ])
-# 7x7 interior (9x9 grid), source at interior (3,2); L = 8
-run(7, "7x7 interior", [
+    # 7x7 interior (9x9 grid), source at interior (3,2); L = 8
+    run(7, "7x7 interior", [
     ("undamped", [], 3*7+2),
     ("source cell", [3*7+2], 3*7+2),
     ("one other cell", [4*7+4], 3*7+2),
     ("two cells", [1*7+1, 5*7+5], 3*7+2),
 ])
+
+
+if __name__ == "__main__":
+    main()

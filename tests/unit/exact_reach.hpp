@@ -48,6 +48,7 @@
 // Nothing here uses a tolerance, a norm or a threshold.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -501,6 +502,141 @@ inline SpectralBound spectral_bound(
     r.modes = nmodes;
     r.mulmod = g_mulmod - before;
     r.ok = true;
+    return r;
+}
+
+
+// --------------------------------------------------------------------------
+// WL-OP-002E4 -- annihilating-polynomial verification, and the exact image of
+// the REALIZED floating-point operator.
+// --------------------------------------------------------------------------
+
+// Horner evaluation of a monic p(x) = x^r + a_{r-1}x^{r-1} + ... + a_0 at the
+// operator, applied to the unit source vector: returns p(A)b mod p. The
+// certificate is that this is the zero vector.
+inline std::vector<long long> annihilator_residual(
+        Model const& m, std::size_t src,
+        std::vector<long long> const& coeffs) {
+    std::vector<long long> v(2u * m.n, 0);
+    if (src >= 2u * m.n) return v;
+    v[src] = 1 % m.p;
+    for (std::size_t t = coeffs.size(); t-- > 0;) {
+        v = apply_stacked(m, v);
+        v[src] = addm(v[src], ((coeffs[t] % m.p) + m.p) % m.p, m.p);
+    }
+    return v;
+}
+
+// The dependence that terminates the Krylov recurrence: the monic relation
+// A^r b + sum_j a_j A^j b = 0, with the coefficients returned. Over a field
+// this is exact, and it is the object 002E4 reconstructs over Z by CRT.
+struct Dependence {
+    std::size_t degree = 0;
+    std::vector<long long> coeffs;   // a_0 .. a_{r-1}
+    bool ok = false;
+};
+
+inline Dependence krylov_dependence(Model const& m, std::size_t src) {
+    Dependence r;
+    if (!m.ok || src >= 2u * m.n) return r;
+    std::size_t const dim = 2u * m.n;
+    std::vector<std::vector<long long>> basis, expr;
+    std::vector<std::size_t> pivots;
+    std::vector<long long> v(dim, 0);
+    v[src] = 1 % m.p;
+    for (std::size_t t = 0; t <= dim; ++t) {
+        std::vector<long long> w = v;
+        std::vector<long long> c(t + 1u, 0);
+        c[t] = 1 % m.p;
+        for (std::size_t i = 0; i < basis.size(); ++i) {
+            long long const f = w[pivots[i]];
+            if (f == 0) continue;
+            for (std::size_t k = 0; k < dim; ++k)
+                if (basis[i][k] != 0)
+                    w[k] = subm(w[k], mulm(f, basis[i][k], m.p), m.p);
+            for (std::size_t k = 0; k < expr[i].size(); ++k)
+                if (expr[i][k] != 0)
+                    c[k] = subm(c[k], mulm(f, expr[i][k], m.p), m.p);
+        }
+        std::size_t pc = dim;
+        for (std::size_t k = 0; k < dim; ++k)
+            if (w[k] != 0) { pc = k; break; }
+        if (pc == dim) {
+            r.degree = t;
+            r.coeffs.assign(c.begin(), c.begin()
+                            + static_cast<std::ptrdiff_t>(t));
+            r.ok = true;
+            return r;
+        }
+        long long const inv = invm(w[pc], m.p);
+        for (auto& x : w) if (x != 0) x = mulm(x, inv, m.p);
+        for (auto& x : c) if (x != 0) x = mulm(x, inv, m.p);
+        for (std::size_t i = 0; i < basis.size(); ++i) {
+            long long const f = basis[i][pc];
+            if (f == 0) continue;
+            for (std::size_t k = 0; k < dim; ++k)
+                if (w[k] != 0)
+                    basis[i][k] = subm(basis[i][k], mulm(f, w[k], m.p), m.p);
+            expr[i].resize(c.size(), 0);
+            for (std::size_t k = 0; k < c.size(); ++k)
+                if (c[k] != 0)
+                    expr[i][k] = subm(expr[i][k], mulm(f, c[k], m.p), m.p);
+        }
+        basis.push_back(std::move(w));
+        pivots.push_back(pc);
+        expr.push_back(std::move(c));
+        v = apply_stacked(m, v);
+    }
+    return r;
+}
+
+// The exact image in F_p of a double. Every finite double is m * 2^k with m a
+// 53-bit integer, so this conversion is EXACT -- it introduces no rounding of
+// its own, which is the whole point: it lets the realized floating-point
+// operator be treated as the exact dyadic-rational object it actually is,
+// rather than as an approximation to the intended one.
+inline long long double_mod(double x, long long p) {
+    if (x == 0.0) return 0;
+    int e = 0;
+    double const f = std::frexp(x, &e);
+    double const scaled = std::ldexp(f, 53);        // exact: |scaled| < 2^53
+    long long const mant = static_cast<long long>(scaled);
+    int const k = e - 53;
+    long long r = ((mant % p) + p) % p;
+    if (k >= 0) {
+        r = mulm(r, powm(2 % p, k, p), p);
+    } else {
+        r = mulm(r, powm(invm(2 % p, p), -static_cast<long long>(k), p), p);
+    }
+    return r;
+}
+
+// Exact reachable dimension of an operator given as dense rows already
+// reduced mod p -- used for the realized operator, which is not a Model.
+inline ExactDim krylov_dim_rows(std::vector<std::vector<long long>> const& A,
+                                std::size_t src, long long p) {
+    ExactDim r;
+    std::size_t const dim = A.size();
+    if (dim == 0u || src >= dim) return r;
+    std::size_t const before = g_mulmod;
+    Echelon ech(p);
+    std::vector<long long> v(dim, 0);
+    v[src] = 1 % p;
+    while (ech.insert(v)) {
+        ++r.steps;
+        std::vector<long long> out(dim, 0);
+        for (std::size_t i = 0; i < dim; ++i) {
+            long long acc = 0;
+            for (std::size_t j = 0; j < dim; ++j)
+                if (A[i][j] != 0 && v[j] != 0)
+                    acc = addm(acc, mulm(A[i][j], v[j], p), p);
+            out[i] = acc;
+        }
+        v = out;
+        if (r.steps > dim) break;
+    }
+    r.dim = ech.rank();
+    r.mulmod = g_mulmod - before;
     return r;
 }
 
