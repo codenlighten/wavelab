@@ -57,6 +57,41 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -j"$(nproc)"
 
+      # WL-OP-002C2. ctest runs each case with its working directory set to
+      # build/tests (doctest_discover_tests' default). Seven integration cases
+      # used to resolve data/pdb/ against the working directory and return
+      # early -- reporting as passed, having asserted nothing -- so they had
+      # never run in CI. Fixtures now resolve from WAVELAB_SOURCE_DIR and a
+      # miss is a hard failure. These three steps keep it that way:
+      # the suite is run from the repository root as well as the build tree,
+      # both must execute the SAME number of assertions, and the count is
+      # printed rather than left implicit in "all tests passed".
+      - name: Test from the repository root
+        run: ./build/bin/wavelab_tests | tee /tmp/wl_root.log
+
+      - name: Assertion counts must agree across working directories
+        run: |
+          cd build && ./bin/wavelab_tests | tee /tmp/wl_build.log
+          cd ..
+          root=$(grep -oE 'assertions: *[0-9]+' /tmp/wl_root.log | head -1 | grep -oE '[0-9]+')
+          bld=$(grep -oE 'assertions: *[0-9]+' /tmp/wl_build.log | head -1 | grep -oE '[0-9]+')
+          cases=$(grep -oE 'test cases: *[0-9]+' /tmp/wl_root.log | head -1 | grep -oE '[0-9]+')
+          echo "executed $cases test cases; assertions: root=$root build=$bld"
+          test -n "$root"
+          test "$root" = "$bld"
+
+      - name: A missing mandatory fixture must fail, not skip
+        run: |
+          mv data/pdb/1ubq.pdb /tmp/1ubq.pdb.bak
+          set +e
+          ./build/bin/wavelab_tests -tc="*1ubq*,*PDB*,*Density*" > /tmp/wl_miss.log 2>&1
+          rc=$?
+          set -e
+          mv /tmp/1ubq.pdb.bak data/pdb/1ubq.pdb
+          echo "exit without the fixture: $rc"
+          test "$rc" -ne 0
+          grep -q 'mandatory fixture' /tmp/wl_miss.log
+
       # The bench executables were outside CI until WL-OP-001N. They are now
       # compiled under -Werror in both precisions by the Build step above.
       # Only the damping sweep is RUN here: it finishes in about 12 seconds,

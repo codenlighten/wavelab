@@ -25,15 +25,35 @@ using namespace wavelab::literals;
 
 namespace {
 
+// Locate the PDB sample. This fixture is MANDATORY: every case below that
+// calls require_1ubq() is meaningless without it.
+//
+// Until WL-OP-002C2 the lookup went through std::filesystem::current_path(),
+// and a miss returned an empty path that each caller turned into a silent
+// early return -- the case reported as passed having asserted nothing. Run
+// from the build tree, or under ctest (whose doctest_discover_tests working
+// directory defaults to CMAKE_CURRENT_BINARY_DIR), the file was not found and
+// seven integration cases never executed, in CI included. 28 assertions were
+// missing from every such run; see bench/RESULTS_WL_OP_002.md section 9.
+//
+// Two changes close that: the path is resolved from WAVELAB_SOURCE_DIR, which
+// CMake bakes in and which does not depend on where the process was started,
+// and a miss is now a hard failure rather than a quiet success.
 std::filesystem::path locate_1ubq() {
     if (char const* env = std::getenv("WAVELAB_TEST_DATA")) {
         std::filesystem::path p = std::filesystem::path{env} / "1ubq.pdb";
         if (std::filesystem::exists(p)) return p;
     }
+#ifdef WAVELAB_SOURCE_DIR
+    {
+        std::filesystem::path p = std::filesystem::path{WAVELAB_SOURCE_DIR}
+                                / "data" / "pdb" / "1ubq.pdb";
+        if (std::filesystem::exists(p)) return p;
+    }
+#endif
     std::filesystem::path candidates[] = {
         std::filesystem::current_path() / "data" / "pdb" / "1ubq.pdb",
         std::filesystem::current_path() / ".." / "data" / "pdb" / "1ubq.pdb",
-        "/home/greg/Documents/CLAUDE_PROJECTS/light-simulation/data/pdb/1ubq.pdb",
     };
     for (auto const& p : candidates) {
         if (std::filesystem::exists(p)) return p;
@@ -41,16 +61,25 @@ std::filesystem::path locate_1ubq() {
     return {};
 }
 
+// Every caller must use this, not locate_1ubq() directly: it turns a missing
+// mandatory fixture into a failure instead of a skip. REQUIRE throws, so the
+// case aborts and no caller needs its own guard.
+std::filesystem::path require_1ubq() {
+    auto p = locate_1ubq();
+    REQUIRE_MESSAGE(!p.empty(),
+        "mandatory fixture data/pdb/1ubq.pdb not found. Set WAVELAB_TEST_DATA "
+        "to the directory holding it, or build with WAVELAB_SOURCE_DIR defined "
+        "(the CMake build does this). This is a hard failure on purpose: it "
+        "used to be a silent skip.");
+    return p;
+}
+
 // Full 3D 1ubq run on a grid that fits the whole protein. We don't try
 // to hit the 128³ from the plan — 64³ keeps the unit-test loop fast
 // while still exercising the full pipeline (load, 3D splat, 3D medium,
 // 3D PML, 3D FDTD, 3D scoring).
 TEST_CASE("1ubq full 3D volume runs to completion with finite scores") {
-    auto path = locate_1ubq();
-    if (path.empty()) {
-        MESSAGE("Skipping: data/pdb/1ubq.pdb not found");
-        return;
-    }
+    auto path = require_1ubq();
     auto r = parse_pdb_file(path);
     REQUIRE(r.scene.atoms.size() > 0u);
 

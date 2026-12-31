@@ -34,6 +34,7 @@ set(WAVELAB_TEST_SOURCES
     unit/test_transfer_compression.cpp
     unit/test_damped_closure.cpp
     unit/test_tensor_closure.cpp
+    unit/test_cyclotomic.cpp
     unit/test_fdtd_3d.cpp
     integration/test_1ubq_pipeline.cpp
     integration/test_1ubq_full_3d.cpp
@@ -56,6 +57,13 @@ if(WAVELAB_BUILD_CUDA)
 endif()
 
 # Auto-register every TEST_CASE with CTest.
+# Mandatory test fixtures are resolved from the source tree, not from the
+# process working directory. doctest_discover_tests runs each case with its
+# working directory set to CMAKE_CURRENT_BINARY_DIR, so a cwd-relative lookup
+# silently missed data/pdb/ under ctest -- and therefore in CI.
+target_compile_definitions(wavelab_tests
+    PRIVATE WAVELAB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
 doctest_discover_tests(wavelab_tests)
 
 # Python smoke test (only when the binding module is built).

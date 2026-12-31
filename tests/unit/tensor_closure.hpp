@@ -289,6 +289,7 @@ struct Sections {
     std::vector<double> wout;
     std::vector<std::size_t> mx;   // the mode's x index, for exact merging
     std::vector<std::size_t> ny;   // the mode's y index
+    std::vector<std::size_t> nz;   // the mode's z index; 0 in two dimensions
     std::size_t sections = 0;
     std::size_t modes_before_merge = 0;
     unsigned long long setup_macs = 0;
@@ -326,6 +327,7 @@ inline Sections tensor_modal(std::size_t Lx, std::size_t Ly, double mux,
                                   * sine_amp(Ly, n, py));
             S.mx.push_back(m);
             S.ny.push_back(n);
+            S.nz.push_back(0u);
             wlcost::g_macs += 8u;
         }
     S.sections = S.coeff.size();
@@ -422,6 +424,7 @@ inline Sections merge_sections(Sections const& S, Merge mode, double tol,
         out.wout.push_back(gain);
         out.mx.push_back(S.mx[a]);
         out.ny.push_back(S.ny[a]);
+        out.nz.push_back(S.nz.empty() ? 0u : S.nz[a]);
     }
     out.sections = out.coeff.size();
     out.modes_before_merge = S.sections;
@@ -572,6 +575,7 @@ inline Sections tensor_modal3(std::size_t L, double mu,
                                       * sine_amp(L, k, pz));
                 S.mx.push_back(m);
                 S.ny.push_back(n);
+                S.nz.push_back(k);
                 wlcost::g_macs += 12u;
             }
     S.sections = S.coeff.size();
