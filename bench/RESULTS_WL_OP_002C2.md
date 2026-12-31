@@ -261,8 +261,11 @@ no extra compression beyond what the bit test had already found.
 - Round four, after CI rejected the precision-aware pin on the bit count with
   a third value: the bit count is now reported rather than asserted. **6/6,
   85 assertions**, both precisions.
-- Full suite, double: **225/225 cases, 2,225/2,225 assertions**, RC 0.
-- Full suite, float: **225/225 cases, 2,228/2,228 assertions**, RC 0.
+- Full suite, double: **225/225 cases, 2,226/2,226 assertions**, RC 0.
+- Full suite, float: **225/225 cases, 2,229/2,229 assertions**, RC 0.
+- CI, both jobs green on `887803f`, with the new guards reporting
+  `executed 225 test cases; assertions: root=2229 build=2229` and
+  `exit without the fixture: 1`.
 
 ---
 
@@ -289,8 +292,9 @@ Measured:
 | before, from the repository root | 219 | 2,134 |
 | **after the fix, from either** | **219** | **2,141** |
 | after the fix, float, from either | 219 | **2,144** |
-| with 002C2 added, double | **225** | **2,225** |
-| with 002C2 added, float | 225 | **2,228** |
+| with 002C2 added, double | **225** | **2,226** |
+| with 002C2 added, float | 225 | **2,229** |
+| with 002C2 added, CI double | 225 | **2,229** |
 
 2,106 + 28 skipped + 7 new `REQUIRE`s = 2,141, exactly accounted for. **No
 newly exposed failures**: the seven cases that had never run pass in both
@@ -341,3 +345,14 @@ adds one full suite run to each CI job.
   one ulp.
 - **The 29×29 jump to 38 extra classes is unexplained.** The growth of
   provable-but-not-arithmetic degeneracies in `L` is not characterized.
+- **A three-assertion count difference remains, and predates this work.** The
+  float suite has consistently reported 3 more assertions than the double one
+  (2,050/2,053, then 2,141/2,144, now 2,226/2,229), and CI's double job
+  reports 2,229 — the float figure. Unlike 001N's +28, which this experiment
+  traced to the fixture lookup and fixed, these three are not accounted for.
+  They are not precision-conditional tolerances, which do not change counts;
+  the likely class is a convergence loop that emits an assertion per iteration
+  and terminates a step earlier or later. It is logged, not closed. The new CI
+  guard checks that the count agrees between working directories, which is the
+  property it was written to protect; it does not check agreement across
+  builds, and after this result that would be the wrong thing to assert.
