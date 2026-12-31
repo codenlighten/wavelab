@@ -71,26 +71,30 @@
 //     k = 1. This is the headline: maximal state complexity and minimal
 //     interaction complexity in the same system at the same time.
 //
-//     [NOT ESTABLISHED, and the reason is the instrument. The numerical
-//     Krylov probe returns 228 of 242 for the damped operator -- and 228 for
-//     the UNDAMPED one too, where the exact integer accessibility law says
-//     the answer is 144 (72 excited modes, doubled). At 242 dimensions, with
-//     a relative tolerance of 1e-8, the probe counts directions that exist
-//     only as rounding. So this measurement cannot distinguish the damped
-//     from the undamped case at all, and it is reported as a limit of the
-//     probe rather than as a result about damping.
+//     [SETTLED IN WL-OP-002E2, AND THE PREDICTION ABOVE IS REFUTED. The
+//     numerical Krylov probe used here returns 228 of 242 for the damped
+//     operator and 228 for the undamped one, so it cannot separate them; that
+//     much this case still shows, and it is what the sweep below asserts.
 //
-//     This is the third instrument limitation in this round, after the
+//     The dimensions themselves were recomputed over F_p in 002E2, where
+//     Krylov termination is an exact predicate with no tolerance anywhere.
+//     The answers are 102 undamped and 128 for one damped cell -- NOT the
+//     242 predicted here. Localized damping does not make the state space
+//     full; it adjoins the damped cell's own modal Krylov space, so the
+//     state complexity is bounded by the same localization that makes the
+//     interaction cheap. Damping the SOURCE cell adjoins nothing at all and
+//     leaves the dimension at 102.
+//
+//     Note also that the annotation here quoted 144 as the exact undamped
+//     answer. That figure is the accessible MODE count doubled, which only
+//     bounds the dimension: degenerate modes share a recurrence, 72 modes
+//     collapse to 51 distinct eigenvalues, and the dimension is 102.
+//
+//     This was the third instrument limitation of this round, after the
 //     squaring floor and the Hankel horizon, and the pattern is worth
 //     stating: a numerical rank or dimension is only as good as the scale
 //     information and resolution behind it, which is the whole argument for
-//     the exact methods 002C2 and 002G built.
-//
-//     What the experiment DOES establish about the state-versus-interaction
-//     question stands on 001N instead: nonuniform damping destroys the joint
-//     operator closure, so no modal reduction exists, while every measurement
-//     below shows the correction cost tracking k and not n. The tolerance
-//     sweep in this case is what is actually asserted.]
+//     the exact methods 002C2, 002G and 002E2 built.]
 //
 // P8  Economics. Amortized over repeated perturbations at one frequency the
 //     spatial correction beats re-solving, with break-even at 2 perturbations
@@ -428,19 +432,27 @@ TEST_CASE("WL-OP-002E: one damped cell makes the state space full") {
     std::vector<double> b(2u * n, 0.0);
     b.at(cell(4, 3)) = 1.0;
 
-    // The EXACT answer for the undamped operator, from the integer
+    // An UPPER BOUND on the undamped reachable dimension, from the integer
     // accessibility law: a mode (m, n) is excited by a source at (sx, sy)
     // iff m*sx and n*sy are not multiples of L. No floating point involved.
+    //
+    // It is only a bound, and the first version of this test wrongly called
+    // it the dimension. Degenerate modes share a temporal recurrence, so the
+    // reachable space carries one direction per DISTINCT eigenvalue, not one
+    // per mode: 002E2 computes the undamped dimension exactly over F_p and
+    // gets 102, because these 72 modes collapse to 51 distinct eigenvalues.
     std::size_t excited = 0;
     for (std::size_t m = 1; m < 12u; ++m)
         for (std::size_t nn = 1; nn < 12u; ++nn)
             if ((m * 4u) % 12u != 0u && (nn * 3u) % 12u != 0u) ++excited;
-    std::size_t const exact_undamped = 2u * excited;
-    MESSAGE("exact undamped reachable dimension from the integer law: "
-            << excited << " excited modes, " << exact_undamped
-            << " state dimensions");
+    std::size_t const mode_bound = 2u * excited;
+    std::size_t const exact_undamped = 102u;   // measured in 002E2
+    MESSAGE("undamped reachable dimension: " << excited
+            << " excited modes bound it by " << mode_bound
+            << ", and the exact answer from 002E2 is " << exact_undamped);
     CHECK(excited == 72u);
-    CHECK(exact_undamped == 144u);
+    CHECK(mode_bound == 144u);
+    CHECK(exact_undamped < mode_bound);
 
     // What the numerical probe says, at three tolerances, for both operators.
     bool probe_separates = false;

@@ -135,18 +135,24 @@ The headline claim was that one damped cell drives the reachable dimension to
 full while the interaction rank stays 1. It is **not established here**, and
 the reason is worth more than the claim would have been.
 
-| krylov tolerance | undamped | damped | exact undamped |
-|---|---|---|---|
-| 1e-8 | 228 | 228 | **144** |
-| 1e-6 | 218 | 218 | **144** |
-| 1e-4 | 204 | 218 | **144** |
-| 1e-2 | 196 | 210 | **144** |
+> **Settled in [WL-OP-002E2](RESULTS_WL_OP_002E2.md), and P7 is refuted.** The
+> exact dimensions over `F_p` are **102** undamped and **128** for one damped
+> cell — not the full 242. Localized damping does not maximize state
+> complexity. Two figures in this section were also wrong: the "exact
+> undamped" column below gave 144, which is the accessible *mode* count
+> doubled and only bounds the dimension; the 72 modes collapse to 51 distinct
+> eigenvalues, so the answer is 102.
 
-The exact answer for the undamped operator is known from the integer
-accessibility law — 72 excited modes, 144 state dimensions, no floating point
-involved. The numerical Krylov probe over-counts it at **every** tolerance and
-never recovers it. A probe wrong by 60 dimensions where the truth is known
-cannot carry a claim where it is not.
+| krylov tolerance | undamped | damped | mode-count bound | exact (002E2) |
+|---|---|---|---|---|
+| 1e-8 | 228 | 228 | 144 | **102** |
+| 1e-6 | 218 | 218 | 144 | **102** |
+| 1e-4 | 204 | 218 | 144 | **102** |
+| 1e-2 | 196 | 210 | 144 | **102** |
+
+The numerical Krylov probe over-counts the undamped answer at **every**
+tolerance and never recovers it. A probe wrong by more than 120 dimensions
+where the truth is known cannot carry a claim where it is not.
 
 This is the **third** instrument limitation in this round, after the squaring
 floor and the Hankel horizon. The pattern is the argument for the exact methods
@@ -195,8 +201,12 @@ the mathematics decides, report what the machine decides.
 
 ## What is not established
 
-- **P7, as above.** Whether a single damped cell makes the state space exactly
-  full is open. It needs an exact reachability computation, not a numerical one.
+- **P7 — now closed, by refutation.** WL-OP-002E2 did the exact reachability
+  computation this section called for. One damped cell gives 128 of 242, the
+  dimension depends on position (102 to 196) and is not monotone in k, and the
+  state complexity is bounded by the damped cells' own accessibility rather
+  than by n. What remains open there: what `dim R / 2` is when the 001N bound
+  is strict, and whether `dim R` is always even under localized damping.
 - Minimality is confirmed at two geometries and is **horizon-limited** at the
   third. It remains conditional on simple poles, zero initial conditions and
   exact spectral arithmetic, as the review states; degenerate poles and damped
