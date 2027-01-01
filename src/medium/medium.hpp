@@ -45,6 +45,20 @@ struct Medium {
         return m;
     }
 
+    // Maximum local damping — tightens the CFL bound (see
+    // fdtd/stability.hpp: damping shrinks the stable dt, it does not
+    // leave it alone).
+    Real max_alpha() const noexcept {
+        Real const* p = alpha.data();
+        Index const  n = alpha.size();
+        if (n == 0) return Real{0};
+        Real m = p[0];
+        for (Index i = 1; i < n; ++i) {
+            if (p[i] > m) m = p[i];
+        }
+        return m;
+    }
+
     Grid<D> const& grid() const noexcept { return c.grid(); }
 };
 

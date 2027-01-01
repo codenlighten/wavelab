@@ -1,0 +1,63 @@
+========================================================================
+WL-SPEC-001 -- probe reader validation
+========================================================================
+work dirs: /home/codenlighten/wlpose2, /home/codenlighten/wlinfo, /home/codenlighten/wlrank
+
+[1] recover known amplitude and phase from manufactured signals
+  A=1.00 phi=+0.000 -> A=1.000000 phi=-0.000000        ok
+  A=2.50 phi=+0.785 -> A=2.500000 phi=+0.785398        ok
+  A=0.70 phi=-1.200 -> A=0.700000 phi=-1.200000        ok
+  A=3.00 phi=+1.571 -> A=3.000000 phi=+1.570796        ok
+  A=1.30 phi=+2.900 -> A=1.300000 phi=+2.900000        ok
+  no leakage into other bins (max 7.77e-14)            ok
+
+[2] reproduce wavecli's committed power fingerprint
+  wlpose2/N02_art_015 rel L2 = 7.269e-08               ok
+  wlpose2/N02_art_045 rel L2 = 5.357e-08               ok
+  wlinfo/N06_comb_015_00.5 rel L2 = 6.356e-08          ok
+  wlinfo/N06_comb_015_01.0 rel L2 = 6.744e-08          ok
+  wlrank/N06_XK263 rel L2 = 6.267e-08                  ok
+  wlrank/N06_acarbose rel L2 = 6.482e-08               ok
+
+[3] phase under a known time delay: X_shifted[k] = X[k]e^(-2pi i k m/N)
+  delay m= 1 reproduces the phase ramp (worst 1.36e-13) ok
+  delay m= 5 reproduces the phase ramp (worst 1.53e-13) ok
+  delay m=17 reproduces the phase ramp (worst 2.00e-13) ok
+  arg(Y_i Y_j*) invariant under a common shift (worst 8.97e-14) ok
+
+[4] reject inconsistent sampling intervals and malformed records
+  dt mismatch refused                                  ok
+  n_steps mismatch refused                             ok
+  n_probes mismatch refused                            ok
+  matching axes accepted                               ok
+  differential_response refuses mismatched axes        ok
+  bad magic refused                                    ok
+  truncated record refused                             ok
+  header-only record refused                           ok
+  impossible sizeof(Real) refused                      ok
+
+[5] identify unreliable near-zero source amplitudes
+  only the driven bin is reliable (1 of 129)           ok
+  transfer is exactly zero outside driven bins (max 0.00e+00) ok
+  unmasked ratio WOULD be spurious (max 4.34e+04 > driven 2.59e-14) ok
+  all-zero source -> nothing reliable                  ok
+
+[6] rotational equivariance of the COMPLEX response
+    WL-POSE-002 rotated receptor, ligand, source and probes together
+    at exactly 90/180 deg -- a lattice symmetry. Power collapsed to
+    ~1e-12 there. Phase must follow, or the power agreement was luck.
+  N06_ref vs N06_art_090: complex rel 5.264e-06, worst phase 4.07e-04 rad ok
+  N06_ref vs N06_art_180: complex rel 5.728e-06, worst phase 5.15e-04 rad ok
+  N08_ref vs N08_art_090: complex rel 4.584e-06, worst phase 7.64e-04 rad ok
+
+[7] deliberately incorrect phase calculations must FAIL this suite
+    clean reader: 17 checks pass, 0 fail
+  conjugate the spectrum (phase sign flipped)  caught by 7 checks ok
+  discard phase (magnitude only)               caught by 7 checks ok
+  off-by-one frequency index                   caught by 11 checks ok
+  forward instead of inverse exponent          caught by 3 checks ok
+  reader restored after sabotage (17 pass, 0 fail)     ok
+
+========================================================================
+37 passed, 0 failed
+========================================================================

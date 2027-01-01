@@ -55,12 +55,12 @@ inline Real total_energy_1d(Field<Real, 1> const& u_curr,
                             Real c, Real dt) noexcept {
     auto const& g = u_curr.grid();
     Index const n = g.shape[0];
-    Real sum = Real{0};
+    Accum sum = 0.0;
     #pragma omp parallel for reduction(+:sum) schedule(static)
     for (Index i = 0; i < n; ++i) {
-        sum += energy_density_1d(u_curr, u_prev, c, dt, i);
+        sum += static_cast<Accum>(energy_density_1d(u_curr, u_prev, c, dt, i));
     }
-    return sum;
+    return static_cast<Real>(sum);
 }
 
 inline Real total_energy_conserved_1d(Field<Real, 1> const& u_curr,
@@ -70,20 +70,22 @@ inline Real total_energy_conserved_1d(Field<Real, 1> const& u_curr,
     Index const n  = g.shape[0];
     Real const  dx = g.spacing[0];
 
-    Real sum_v = Real{0};
-    Real sum_g = Real{0};
+    Accum sum_v = 0.0;
+    Accum sum_g = 0.0;
     #pragma omp parallel for reduction(+:sum_v) schedule(static)
     for (Index i = 0; i < n; ++i) {
         Real const v = (u_curr(i) - u_prev(i)) / dt;
-        sum_v += v * v;
+        sum_v += static_cast<Accum>(v) * static_cast<Accum>(v);
     }
     #pragma omp parallel for reduction(+:sum_g) schedule(static)
     for (Index i = 0; i < n - 1; ++i) {
         Real const gt = (u_curr(i + 1) - u_curr(i)) / dx;
         Real const gp = (u_prev(i + 1) - u_prev(i)) / dx;
-        sum_g += gt * gp;
+        sum_g += static_cast<Accum>(gt) * static_cast<Accum>(gp);
     }
-    return Real{0.5} * sum_v + Real{0.5} * c * c * sum_g;
+    Accum const half = 0.5;
+    Accum const cc   = static_cast<Accum>(c) * static_cast<Accum>(c);
+    return static_cast<Real>(half * sum_v + half * cc * sum_g);
 }
 
 inline void energy_density_field_1d(Field<Real, 1>&       out,
@@ -129,14 +131,14 @@ inline Real total_energy_2d(Field<Real, 2> const& u_curr,
     auto const& g = u_curr.grid();
     Index const nx = g.shape[0];
     Index const ny = g.shape[1];
-    Real sum = Real{0};
+    Accum sum = 0.0;
     #pragma omp parallel for reduction(+:sum) collapse(2) schedule(static)
     for (Index i = 0; i < nx; ++i) {
         for (Index j = 0; j < ny; ++j) {
-            sum += energy_density_2d(u_curr, u_prev, c, dt, i, j);
+            sum += static_cast<Accum>(energy_density_2d(u_curr, u_prev, c, dt, i, j));
         }
     }
-    return sum;
+    return static_cast<Real>(sum);
 }
 
 // Energy over a rectangular probe region [lo, hi] (inclusive).
@@ -144,14 +146,14 @@ inline Real region_energy_2d(Field<Real, 2> const& u_curr,
                              Field<Real, 2> const& u_prev,
                              Real c, Real dt,
                              IVec<2> lo, IVec<2> hi) noexcept {
-    Real sum = Real{0};
+    Accum sum = 0.0;
     #pragma omp parallel for reduction(+:sum) collapse(2) schedule(static)
     for (Index i = lo[0]; i <= hi[0]; ++i) {
         for (Index j = lo[1]; j <= hi[1]; ++j) {
-            sum += energy_density_2d(u_curr, u_prev, c, dt, i, j);
+            sum += static_cast<Accum>(energy_density_2d(u_curr, u_prev, c, dt, i, j));
         }
     }
-    return sum;
+    return static_cast<Real>(sum);
 }
 
 inline void energy_density_field_2d(Field<Real, 2>&       out,
@@ -205,32 +207,32 @@ inline Real total_energy_3d(Field<Real, 3> const& u_curr,
     Index const nx = g.shape[0];
     Index const ny = g.shape[1];
     Index const nz = g.shape[2];
-    Real sum = Real{0};
+    Accum sum = 0.0;
     #pragma omp parallel for reduction(+:sum) collapse(3) schedule(static)
     for (Index i = 0; i < nx; ++i) {
         for (Index j = 0; j < ny; ++j) {
             for (Index k = 0; k < nz; ++k) {
-                sum += energy_density_3d(u_curr, u_prev, c, dt, i, j, k);
+                sum += static_cast<Accum>(energy_density_3d(u_curr, u_prev, c, dt, i, j, k));
             }
         }
     }
-    return sum;
+    return static_cast<Real>(sum);
 }
 
 inline Real region_energy_3d(Field<Real, 3> const& u_curr,
                              Field<Real, 3> const& u_prev,
                              Real c, Real dt,
                              IVec<3> lo, IVec<3> hi) noexcept {
-    Real sum = Real{0};
+    Accum sum = 0.0;
     #pragma omp parallel for reduction(+:sum) collapse(3) schedule(static)
     for (Index i = lo[0]; i <= hi[0]; ++i) {
         for (Index j = lo[1]; j <= hi[1]; ++j) {
             for (Index k = lo[2]; k <= hi[2]; ++k) {
-                sum += energy_density_3d(u_curr, u_prev, c, dt, i, j, k);
+                sum += static_cast<Accum>(energy_density_3d(u_curr, u_prev, c, dt, i, j, k));
             }
         }
     }
-    return sum;
+    return static_cast<Real>(sum);
 }
 
 inline void energy_density_field_3d(Field<Real, 3>&       out,

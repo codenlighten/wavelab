@@ -1,0 +1,21 @@
+WL-OP-002E4 -- certifying a 13x13 grid (242 ambient dimensions), 50 primes available, discovery = wiedemann
+  undamped: CERTIFIED degree 102 of 242, 19 primes, max |a_j| 577 bits, discovery 16.8s reconstruct 0.07s verify 4.05s
+  one damped cell: CERTIFIED degree 128 of 242, 24 primes, max |a_j| 724 bits, discovery 32.8s reconstruct 0.13s verify 7.68s
+  two separated: CERTIFIED degree 168 of 242, 31 primes, max |a_j| 950 bits, discovery 51.7s reconstruct 0.21s verify 11.70s
+  cluster of 5: CERTIFIED degree 146 of 242, 27 primes, max |a_j| 825 bits, discovery 44.0s reconstruct 0.13s verify 9.51s
+  sparse of 8: CERTIFIED degree 234 of 242, 43 primes, max |a_j| 1323 bits, discovery 110.3s reconstruct 0.45s verify 22.83s
+  strip of 11: CERTIFIED degree 178 of 242, 33 primes, max |a_j| 1006 bits, discovery 52.6s reconstruct 0.18s verify 10.19s
+  boundary ring: CERTIFIED degree 182 of 242, 34 primes, max |a_j| 1025 bits, discovery 37.0s reconstruct 0.17s verify 9.13s
+total 422.4s
+  undamped: corrupted certificates rejected 9/9
+
+| configuration | degree | ambient | primes | max |a_j| bits | certified |
+|---|---|---|---|---|---|
+| undamped | 102 | 242 | 19 | 577 | yes |
+| one damped cell | 128 | 242 | 24 | 724 | yes |
+| two separated | 168 | 242 | 31 | 950 | yes |
+| cluster of 5 | 146 | 242 | 27 | 825 | yes |
+| sparse of 8 | 234 | 242 | 43 | 1323 | yes |
+| strip of 11 | 178 | 242 | 33 | 1006 | yes |
+| boundary ring | 182 | 242 | 34 | 1025 | yes |
+VmHWM_kB=14944

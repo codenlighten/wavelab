@@ -1,0 +1,180 @@
+==============================================================================
+WL-INV-002 -- Coordinate Representation and Rotational Convergence
+==============================================================================
+runs loaded: 140   artifact rows: 119
+
+--- Gate 1: numerical validity ----------------------------------------------
+  140 runs: 0 with probes in PML, 0 with silent probes, 0 warnings, 0 non-finite scalars
+  gate 1: PASS
+
+--- Rotation artifact  1 - cos(F(theta), F(0))  [z axis] --------------------
+
+  condition A: probes FIXED in lab frame, nearest cell   (published setup)
+    theta |  dx=1.10     dx=0.85     dx=0.60     dx=0.30   
+      15  |  8.8277e-02  1.0078e-01  7.1352e-02  --       
+      45  |  1.2184e-01  1.8238e-01  1.3807e-01  1.5645e-01
+      90  |  1.7380e-01  1.8185e-01  1.5539e-01  1.6717e-01
+     180  |  1.6639e-01  2.0063e-01  1.9454e-01  --       
+
+  condition B: probes CO-ROTATED,        nearest cell
+    theta |  dx=1.10     dx=0.85     dx=0.60     dx=0.30   
+      15  |  5.5244e-02  5.8208e-02  4.6643e-02  --       
+      45  |  8.9841e-02  6.1757e-02  7.5559e-02  --       
+      90  |  6.8812e-02  7.3158e-02  5.1070e-02  --       
+     180  |  6.7485e-02  9.0965e-02  5.3968e-02  --       
+
+  condition C: probes CO-ROTATED,        multilinear
+    theta |  dx=1.10     dx=0.85     dx=0.60     dx=0.30   
+      15  |  4.7691e-02  4.3601e-02  4.6163e-02  --       
+      45  |  6.3598e-02  5.9480e-02  6.4709e-02  7.5350e-02
+      90  |  3.9370e-02  6.2360e-02  4.6323e-02  2.1495e-02
+     180  |  4.4135e-02  7.9513e-02  5.3347e-02  --       
+
+  condition D: probes FIXED in lab frame, multilinear
+    theta |  dx=1.10     dx=0.85     dx=0.60     dx=0.30   
+      15  |  6.4973e-02  8.0197e-02  7.2815e-02  --       
+      45  |  1.1051e-01  1.3810e-01  1.1631e-01  --       
+      90  |  9.7470e-02  1.5340e-01  1.3094e-01  --       
+     180  |  1.3489e-01  1.7288e-01  1.6104e-01  --       
+
+--- Same, x axis ------------------------------------------------------------
+
+  condition A
+    theta |  dx=1.10     dx=0.85     dx=0.60     dx=0.30   
+      15  |  6.5290e-02  7.5614e-02  7.8092e-02  --       
+      45  |  1.3950e-01  1.5071e-01  1.5684e-01  --       
+      90  |  1.8715e-01  2.1348e-01  1.6620e-01  --       
+     180  |  2.6380e-01  2.4198e-01  2.2387e-01  --       
+
+  condition C
+    theta |  dx=1.10     dx=0.85     dx=0.60     dx=0.30   
+      15  |  4.1348e-02  4.7331e-02  6.4824e-02  --       
+      45  |  7.3863e-02  6.6994e-02  7.8605e-02  --       
+      90  |  6.3449e-02  5.4287e-02  3.1691e-02  --       
+     180  |  7.3662e-02  8.2473e-02  7.2491e-02  --       
+
+--- H-INV-1 (convergence): A_A(90, dx) falls with dx ------------------------
+    pass mark: A_A(90, 0.60) < 0.5 * A_A(90, 1.10)
+    dx=1.10  A_A(90) = 0.173804
+    dx=0.85  A_A(90) = 0.181851
+    dx=0.60  A_A(90) = 0.155387
+    monotone decreasing: False
+    measured 0.155387  vs  pass mark 0.086902   -> FAIL
+    log-log slope over dx (order of convergence): 0.185
+    (slope ~0 means refinement does not help at all;
+     slope ~1 first order, ~2 second order)
+
+--- H-INV-2 (placement): co-rotating probes removes most of it -------------
+    pass mark: A_B(90, 0.85) < 0.5 * A_A(90, 0.85)
+    A_A(90, 0.85) = 0.181851
+    A_B(90, 0.85) = 0.073158
+    reduction: 59.8%   -> PASS
+
+--- H-INV-3 (sampling): multilinear reduces the residual -------------------
+    pass mark: A_C(45, 0.85) < 0.75 * A_B(45, 0.85)
+    A_B(45, 0.85) = 0.061757
+    A_C(45, 0.85) = 0.059480
+    reduction: 3.7%   -> FAIL
+
+--- Artifact decomposition at dx = 0.85 -------------------------------------
+    A - B = probe placement   |   C - B = probe sampling
+    theta |      A      |      B      |      C      |  placement |  sampling
+      15  | 1.0078e-01 | 5.8208e-02 | 4.3601e-02 | +4.257e-02 | -1.461e-02
+      45  | 1.8238e-01 | 6.1757e-02 | 5.9480e-02 | +1.206e-01 | -2.277e-03
+      90  | 1.8185e-01 | 7.3158e-02 | 6.2360e-02 | +1.087e-01 | -1.080e-02
+     180  | 2.0063e-01 | 9.0965e-02 | 7.9513e-02 | +1.097e-01 | -1.145e-02
+
+--- H-INV-4 (exact lattice symmetry at 90 and 180 deg) ---------------------
+    A rotation of 90/180 deg about a Cartesian axis through a grid
+    NODE maps the lattice onto itself. With geometry, source and
+    probes all transformed, the discrete problem is unchanged, so
+    the rotation-invariant field integrals must agree to roundoff.
+    pass mark: relative difference < 1e-3 in conditions B and C
+
+    cond dx     theta   rel regional_energy  rel focus_score   1-cos
+    A    1.10    90 z  1.761024e-01        6.5019e-05        1.7380e-01
+    A    1.10    90 x  1.886229e-01        7.6918e-05        1.8715e-01
+    A    1.10   180 z  1.669838e-01        9.7649e-05        1.6639e-01
+    A    1.10   180 x  5.153420e-01        1.8941e-04        2.6380e-01
+    A    0.85    90 z  1.865864e-01        9.7390e-05        1.8185e-01
+    A    0.85    90 x  2.043099e-01        1.0700e-04        2.1348e-01
+    A    0.85   180 z  2.291191e-01        1.2873e-04        2.0063e-01
+    A    0.85   180 x  4.985380e-01        2.3813e-04        2.4198e-01
+    A    0.60    90 z  1.285740e-01        1.7082e-04        1.5539e-01
+    A    0.60    90 x  1.348355e-01        1.8200e-04        1.6620e-01
+    A    0.60   180 z  1.667480e-01        2.2715e-04        1.9454e-01
+    A    0.60   180 x  3.089880e-01        4.0296e-04        2.2387e-01
+    A    0.30    90 z  7.498960e-02        4.6778e-03        1.6717e-01
+    B    1.10    90 z  1.761024e-01        6.5019e-05        6.8812e-02
+    B    1.10   180 z  1.669838e-01        9.7649e-05        6.7485e-02
+    B    0.85    90 z  1.865864e-01        9.7390e-05        7.3158e-02
+    B    0.85   180 z  2.291191e-01        1.2873e-04        9.0965e-02
+    B    0.60    90 z  1.285740e-01        1.7082e-04        5.1070e-02
+    B    0.60   180 z  1.667480e-01        2.2715e-04        5.3968e-02
+    C    1.10    90 z  1.761024e-01        6.5019e-05        3.9370e-02
+    C    1.10    90 x  1.886229e-01        7.6918e-05        6.3449e-02
+    C    1.10   180 z  1.669838e-01        9.7649e-05        4.4135e-02
+    C    1.10   180 x  5.153420e-01        1.8941e-04        7.3662e-02
+    C    0.85    90 z  1.865864e-01        9.7390e-05        6.2360e-02
+    C    0.85    90 x  2.043099e-01        1.0700e-04        5.4287e-02
+    C    0.85   180 z  2.291191e-01        1.2873e-04        7.9513e-02
+    C    0.85   180 x  4.985380e-01        2.3813e-04        8.2473e-02
+    C    0.60    90 z  1.285740e-01        1.7082e-04        4.6323e-02
+    C    0.60    90 x  1.348355e-01        1.8200e-04        3.1691e-02
+    C    0.60   180 z  1.667480e-01        2.2715e-04        5.3347e-02
+    C    0.60   180 x  3.089880e-01        4.0296e-04        7.2491e-02
+    C    0.30    90 z  7.498960e-02        4.6778e-03        2.1495e-02
+    D    1.10    90 z  1.761024e-01        6.5019e-05        9.7470e-02
+    D    1.10   180 z  1.669838e-01        9.7649e-05        1.3489e-01
+    D    0.85    90 z  1.865864e-01        9.7390e-05        1.5340e-01
+    D    0.85   180 z  2.291191e-01        1.2873e-04        1.7288e-01
+    D    0.60    90 z  1.285740e-01        1.7082e-04        1.3094e-01
+    D    0.60   180 z  1.667480e-01        2.2715e-04        1.6104e-01
+
+    worst relative field-integral error in B/C: 5.153420e-01  -> FAIL
+    NOTE: a discrepancy here cannot be mesh anisotropy -- the
+    mesh IS invariant at these angles. It indicates a
+    coordinate-mapping or splatting defect (cause C4).
+
+--- H-INV-5 (precision): float vs double ------------------------------------
+    pass mark: |double - float| < 10%% of the float artifact
+    cond A theta  90:  float 1.818513e-01  double 1.818140e-01  diff 0.02%  -> PASS
+    cond A theta 180:  float 2.006335e-01  double 2.005920e-01  diff 0.02%  -> PASS
+    cond C theta  90:  float 6.236029e-02  double 6.235008e-02  diff 0.02%  -> PASS
+    cond C theta 180:  float 7.951319e-02  double 7.953370e-02  diff 0.03%  -> PASS
+
+--- Sub-cell grid offsets (no rotation at all) ------------------------------
+    How much the fingerprint moves when only the LATTICE PHASE
+    changes. This bounds how much of any rotation result is
+    simply atoms re-landing between grid points.
+    cond  offset(dx)   1-cos        rel regional_energy
+    A     0.25         2.3579e-02   4.0661e-03
+    A     0.50         3.5919e-02   4.4156e-03
+    A     0.75         2.9202e-02   3.8274e-02
+    D     0.25         1.6111e-02   4.0661e-03
+    D     0.50         2.6396e-02   4.4156e-03
+    D     0.75         1.4167e-02   3.8274e-02
+
+--- Arbitrary-axis rotations, theta = 60 deg, dx = 0.85 --------------------
+    cond  axis      1-cos
+    A     rand00    2.3159e-01
+    A     rand01    2.1384e-01
+    A     rand02    1.6812e-01
+    A     rand03    1.4587e-01
+    A     rand04    1.7742e-01
+    A     rand05    1.8637e-01
+    C     rand00    1.0110e-01
+    C     rand01    9.3104e-02
+    C     rand02    1.1558e-01
+    C     rand03    1.0090e-01
+    C     rand04    8.6323e-02
+    C     rand05    1.0203e-01
+    condition A: mean 1.8720e-01  min 1.4587e-01  max 2.3159e-01
+    condition C: mean 9.9841e-02  min 8.6323e-02  max 1.1558e-01
+
+--- Continuity with the published configuration -----------------------------
+    Condition A at dx=0.85 with the ORIGINAL fixed corner source.
+    WL-POSE-001 reported joint-rotation 1-cos = 0.229 at 90 deg.
+    theta  90: 1-cos = 0.229358
+
+==============================================================================

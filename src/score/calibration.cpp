@@ -14,8 +14,15 @@ BinderPrototype build_prototype(std::vector<Fingerprint> const& binders) {
 
     for (auto const& fp : binders) {
         if (fp.spectral.size() != proto.spectral_mean.size()) {
+            // Most often a v1 (single-probe, 16-bin) fingerprint mixed with
+            // a v2 multi-probe one (n_probes × n_bands). Say so — the bare
+            // "length mismatch" sent us hunting the wrong thing once.
             throw std::invalid_argument(
-                "build_prototype: spectral length mismatch across fingerprints");
+                "build_prototype: spectral length mismatch across fingerprints ("
+                + std::to_string(fp.spectral.size()) + " vs "
+                + std::to_string(proto.spectral_mean.size())
+                + "); check that every fingerprint used the same --probes/"
+                  "--bands configuration");
         }
         for (std::size_t i = 0; i < fp.spectral.size(); ++i) {
             proto.spectral_mean[i] += fp.spectral[i];

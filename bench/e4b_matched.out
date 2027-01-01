@@ -1,0 +1,15 @@
+WL-OP-002E4B -- 13x13 grid (242 ambient), 1 primes
+W1  minimal polynomials recovered 6/6; proper divisor observed True; lcm of two divisors rebuilds the product True
+
+| configuration | p | degree | agree | coeffs equal | proj | dense s | BM s | speedup |
+|---|---|---|---|---|---|---|---|---|
+| undamped | 2147483647 | 102 | yes | yes | 1 | 3.78 | 0.35 | 10.88x |
+| one damped cell | 2147483647 | 128 | yes | yes | 1 | 6.53 | 0.67 | 9.78x |
+| two separated | 2147483647 | 168 | yes | yes | 1 | 12.76 | 0.60 | 21.36x |
+| cluster of 5 | 2147483647 | 146 | yes | yes | 1 | 8.72 | 0.58 | 15.10x |
+| strip | 2147483647 | 178 | yes | yes | 1 | 12.02 | 0.61 | 19.54x |
+| boundary ring | 2147483647 | 182 | yes | yes | 1 | 16.20 | 0.72 | 22.42x |
+| sparse of 8 | 2147483647 | 234 | yes | yes | 1 | 25.23 | 0.93 | 27.07x |
+
+W4  totals: dense 85.2s, Berlekamp-Massey 4.5s, 19.12x
+W2/W3 all degrees and coefficient vectors identical

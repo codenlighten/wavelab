@@ -30,23 +30,23 @@ namespace wavelab {
 template <int D>
 inline Real energy_entropy(Field<Real, D> const& e) noexcept {
     Index const n = e.size();
-    Real total = 0.0_r;
+    Accum total = 0.0;
     Real const* p = e.data();
 
     #pragma omp parallel for reduction(+:total) schedule(static)
-    for (Index k = 0; k < n; ++k) total += p[k];
-    if (total <= 0.0_r) return 0.0_r;
+    for (Index k = 0; k < n; ++k) total += static_cast<Accum>(p[k]);
+    if (total <= 0.0) return 0.0_r;
 
-    Real H = 0.0_r;
-    Real const inv_total = 1.0_r / total;
+    Accum H = 0.0;
+    Accum const inv_total = 1.0 / total;
     #pragma omp parallel for reduction(+:H) schedule(static)
     for (Index k = 0; k < n; ++k) {
-        Real const px = p[k] * inv_total;
-        if (px > 1e-30_r) {
+        Accum const px = static_cast<Accum>(p[k]) * inv_total;
+        if (px > 1e-30) {
             H -= px * std::log(px);
         }
     }
-    return H;
+    return static_cast<Real>(H);
 }
 
 // Normalized "focus" score: 1 when all energy is in one cell (delta),
@@ -71,15 +71,15 @@ inline Real hotspot_concentration(Field<Real, D> const& e,
     Real const* pe = e.data();
     Real const* pm = mask.data();
 
-    Real sum_in  = 0.0_r;
-    Real sum_all = 0.0_r;
+    Accum sum_in  = 0.0;
+    Accum sum_all = 0.0;
     #pragma omp parallel for reduction(+:sum_in,sum_all) schedule(static)
     for (Index k = 0; k < n; ++k) {
-        sum_all += pe[k];
-        if (pm[k] > 0.0_r) sum_in += pe[k];
+        sum_all += static_cast<Accum>(pe[k]);
+        if (pm[k] > 0.0_r) sum_in += static_cast<Accum>(pe[k]);
     }
-    if (sum_all <= 0.0_r) return 0.0_r;
-    return sum_in / sum_all;
+    if (sum_all <= 0.0) return 0.0_r;
+    return static_cast<Real>(sum_in / sum_all);
 }
 
 // Rectangular region overload (Phase 2-style probe boxes).
@@ -88,18 +88,18 @@ inline Real hotspot_concentration_region(Field<Real, 2> const& e,
     auto const& g = e.grid();
     Index const nx = g.shape[0];
     Index const ny = g.shape[1];
-    Real sum_in  = 0.0_r;
-    Real sum_all = 0.0_r;
+    Accum sum_in  = 0.0;
+    Accum sum_all = 0.0;
     #pragma omp parallel for reduction(+:sum_in,sum_all) collapse(2) schedule(static)
     for (Index i = 0; i < nx; ++i) {
         for (Index j = 0; j < ny; ++j) {
-            Real const v = e(i, j);
+            Accum const v = static_cast<Accum>(e(i, j));
             sum_all += v;
             if (i >= lo[0] && i <= hi[0] && j >= lo[1] && j <= hi[1]) sum_in += v;
         }
     }
-    if (sum_all <= 0.0_r) return 0.0_r;
-    return sum_in / sum_all;
+    if (sum_all <= 0.0) return 0.0_r;
+    return static_cast<Real>(sum_in / sum_all);
 }
 
 // ----------------------------------------------------------------------

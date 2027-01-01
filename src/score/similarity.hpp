@@ -26,15 +26,15 @@ inline Real wave_difference(Field<Real, D> const& a,
         throw std::invalid_argument("wave_difference: field sizes differ");
     }
     Index const n = a.size();
-    Real sum_sq = Real{0};
+    Accum sum_sq = 0.0;
     Real const* pa = a.data();
     Real const* pb = b.data();
     #pragma omp parallel for reduction(+:sum_sq) schedule(static)
     for (Index k = 0; k < n; ++k) {
-        Real const d = pa[k] - pb[k];
+        Accum const d = static_cast<Accum>(pa[k]) - static_cast<Accum>(pb[k]);
         sum_sq += d * d;
     }
-    return std::sqrt(sum_sq);
+    return static_cast<Real>(std::sqrt(sum_sq));
 }
 
 template <int D>
@@ -55,18 +55,20 @@ inline Real shape_complementarity(Field<Real, D> const& a,
     Index const n = a.size();
     Real const* pa = a.data();
     Real const* pb = b.data();
-    Real dot = Real{0};
-    Real na  = Real{0};
-    Real nb  = Real{0};
+    Accum dot = 0.0;
+    Accum na  = 0.0;
+    Accum nb  = 0.0;
     #pragma omp parallel for reduction(+:dot,na,nb) schedule(static)
     for (Index k = 0; k < n; ++k) {
-        dot += pa[k] * pb[k];
-        na  += pa[k] * pa[k];
-        nb  += pb[k] * pb[k];
+        Accum const va = static_cast<Accum>(pa[k]);
+        Accum const vb = static_cast<Accum>(pb[k]);
+        dot += va * vb;
+        na  += va * va;
+        nb  += vb * vb;
     }
-    Real const denom = std::sqrt(na) * std::sqrt(nb);
-    if (denom == Real{0}) return Real{0};
-    return dot / denom;
+    Accum const denom = std::sqrt(na) * std::sqrt(nb);
+    if (denom == 0.0) return Real{0};
+    return static_cast<Real>(dot / denom);
 }
 
 } // namespace wavelab

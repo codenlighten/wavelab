@@ -56,6 +56,17 @@ public:
             throw std::invalid_argument(
                 "FdtdCpuOmp: dt violates CFL bound (Courant condition §3)");
         }
+        // Damping tightens the bound, so the undamped check above is not
+        // sufficient on its own: a PML-damped run can satisfy it and still
+        // diverge. See fdtd/stability.hpp for the derivation.
+        Real const amax = medium_.max_alpha();
+        if (amax > Real{0}
+            && !damped_cfl_satisfied<D>(grid_, cmax, amax, dt_)) {
+            throw std::invalid_argument(
+                "FdtdCpuOmp: dt satisfies the undamped CFL bound but "
+                "violates the damped one (alpha*dt too large); reduce dt, "
+                "or reduce PmlSpec::alpha_max_factor");
+        }
         install_default_boundary_();
     }
 
@@ -115,8 +126,16 @@ private:
     // Discrete stencil — overwrites u_next_ from (u_curr_, u_prev_).
     // -----------------------------------------------------------------
     void advance_stencil_() {
-        Real const dx     = grid_.spacing[0];
-        Real const inv_dx = Real{1} / dx;
+        // Per-axis 1/h² weights. The Laplacian is
+        //     Σ_d (u[+d] + u[-d] - 2u) / h_d²
+        // so each axis must carry its OWN spacing. Using spacing[0] for
+        // every axis (as this did before) is correct only on a cubic grid
+        // and silently wrong on any anisotropic one.
+        Vec<D> inv_h2{};
+        for (std::size_t d = 0; d < static_cast<std::size_t>(D); ++d) {
+            Real const h = grid_.spacing[d];
+            inv_h2[d] = Real{1} / (h * h);
+        }
 
         Real const* up = u_prev_.data();
         Real const* uc = u_curr_.data();
@@ -130,12 +149,12 @@ private:
             for (Index i = 1; i < n - 1; ++i) {
                 Real const c     = cf[i];
                 Real const alpha = af[i];
-                Real const lam   = c * dt_ * inv_dx;
-                Real const lam2  = lam * lam;
+                Real const cdt2  = (c * dt_) * (c * dt_);
                 Real const a     = Real{2} - alpha * dt_;
                 Real const b     = Real{1} - alpha * dt_;
-                Real const lap   = uc[i + 1] + uc[i - 1] - Real{2} * uc[i];
-                un[i] = a * uc[i] - b * up[i] + lam2 * lap;
+                Real const lap   =
+                    (uc[i + 1] + uc[i - 1] - Real{2} * uc[i]) * inv_h2[0];
+                un[i] = a * uc[i] - b * up[i] + cdt2 * lap;
             }
             un[0]      = Real{0};
             un[n - 1]  = Real{0};
@@ -149,14 +168,13 @@ private:
                     Index const idx  = i * ny + j;
                     Real const c     = cf[idx];
                     Real const alpha = af[idx];
-                    Real const lam   = c * dt_ * inv_dx;
-                    Real const lam2  = lam * lam;
+                    Real const cdt2  = (c * dt_) * (c * dt_);
                     Real const a     = Real{2} - alpha * dt_;
                     Real const b     = Real{1} - alpha * dt_;
-                    Real const lap   = uc[idx + ny] + uc[idx - ny]
-                                     + uc[idx + 1]  + uc[idx - 1]
-                                     - Real{4} * uc[idx];
-                    un[idx] = a * uc[idx] - b * up[idx] + lam2 * lap;
+                    Real const lap   =
+                        (uc[idx + ny] + uc[idx - ny] - Real{2} * uc[idx]) * inv_h2[0]
+                      + (uc[idx + 1]  + uc[idx - 1]  - Real{2} * uc[idx]) * inv_h2[1];
+                    un[idx] = a * uc[idx] - b * up[idx] + cdt2 * lap;
                 }
             }
             // Boundary rows/cols get zero by default; BC overwrites.
@@ -184,15 +202,15 @@ private:
                         Index const idx  = (i * ny + j) * nz + k;
                         Real const c     = cf[idx];
                         Real const alpha = af[idx];
-                        Real const lam   = c * dt_ * inv_dx;
-                        Real const lam2  = lam * lam;
+                        Real const cdt2  = (c * dt_) * (c * dt_);
                         Real const a     = Real{2} - alpha * dt_;
                         Real const b     = Real{1} - alpha * dt_;
-                        Real const lap   = uc[idx + sx] + uc[idx - sx]
-                                         + uc[idx + sy] + uc[idx - sy]
-                                         + uc[idx + 1]  + uc[idx - 1]
-                                         - Real{6} * uc[idx];
-                        un[idx] = a * uc[idx] - b * up[idx] + lam2 * lap;
+                        Real const u0    = uc[idx];
+                        Real const lap   =
+                            (uc[idx + sx] + uc[idx - sx] - Real{2} * u0) * inv_h2[0]
+                          + (uc[idx + sy] + uc[idx - sy] - Real{2} * u0) * inv_h2[1]
+                          + (uc[idx + 1]  + uc[idx - 1]  - Real{2} * u0) * inv_h2[2];
+                        un[idx] = a * u0 - b * up[idx] + cdt2 * lap;
                     }
                 }
             }

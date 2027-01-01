@@ -29,17 +29,35 @@ using namespace wavelab::literals;
 
 namespace {
 
-// Locate the PDB sample. Allows override via WAVELAB_TEST_DATA env var.
+// Locate the PDB sample. This fixture is MANDATORY: every case below that
+// calls require_1ubq() is meaningless without it.
+//
+// Until WL-OP-002C2 the lookup went through std::filesystem::current_path(),
+// and a miss returned an empty path that each caller turned into a silent
+// early return -- the case reported as passed having asserted nothing. Run
+// from the build tree, or under ctest (whose doctest_discover_tests working
+// directory defaults to CMAKE_CURRENT_BINARY_DIR), the file was not found and
+// seven integration cases never executed, in CI included. 28 assertions were
+// missing from every such run; see bench/RESULTS_WL_OP_002.md section 9.
+//
+// Two changes close that: the path is resolved from WAVELAB_SOURCE_DIR, which
+// CMake bakes in and which does not depend on where the process was started,
+// and a miss is now a hard failure rather than a quiet success.
 std::filesystem::path locate_1ubq() {
     if (char const* env = std::getenv("WAVELAB_TEST_DATA")) {
         std::filesystem::path p = std::filesystem::path{env} / "1ubq.pdb";
         if (std::filesystem::exists(p)) return p;
     }
-    // Project layout: tests/ sibling to data/
+#ifdef WAVELAB_SOURCE_DIR
+    {
+        std::filesystem::path p = std::filesystem::path{WAVELAB_SOURCE_DIR}
+                                / "data" / "pdb" / "1ubq.pdb";
+        if (std::filesystem::exists(p)) return p;
+    }
+#endif
     std::filesystem::path candidates[] = {
         std::filesystem::current_path() / "data" / "pdb" / "1ubq.pdb",
         std::filesystem::current_path() / ".." / "data" / "pdb" / "1ubq.pdb",
-        "/home/greg/Documents/CLAUDE_PROJECTS/light-simulation/data/pdb/1ubq.pdb",
     };
     for (auto const& p : candidates) {
         if (std::filesystem::exists(p)) return p;
@@ -47,12 +65,21 @@ std::filesystem::path locate_1ubq() {
     return {};
 }
 
+// Every caller must use this, not locate_1ubq() directly: it turns a missing
+// mandatory fixture into a failure instead of a skip. REQUIRE throws, so the
+// case aborts and no caller needs its own guard.
+std::filesystem::path require_1ubq() {
+    auto p = locate_1ubq();
+    REQUIRE_MESSAGE(!p.empty(),
+        "mandatory fixture data/pdb/1ubq.pdb not found. Set WAVELAB_TEST_DATA "
+        "to the directory holding it, or build with WAVELAB_SOURCE_DIR defined "
+        "(the CMake build does this). This is a hard failure on purpose: it "
+        "used to be a silent skip.");
+    return p;
+}
+
 TEST_CASE("PDB parser: 1ubq loads with 602 ATOM records") {
-    auto path = locate_1ubq();
-    if (path.empty()) {
-        MESSAGE("Skipping 1ubq test: data/pdb/1ubq.pdb not found");
-        return;
-    }
+    auto path = require_1ubq();
     auto const r = parse_pdb_file(path);
     CAPTURE(r.atom_count);
     CAPTURE(r.hetatm_count);
@@ -67,8 +94,7 @@ TEST_CASE("PDB parser: 1ubq loads with 602 ATOM records") {
 }
 
 TEST_CASE("PDB parser: 1ubq with HETATM includes waters") {
-    auto path = locate_1ubq();
-    if (path.empty()) return;
+    auto path = require_1ubq();
     PdbParseOptions opts;
     opts.include_hetatm = true;
     // Default behavior now excludes HOH/WAT/ions from HETATM (Phase 8.4
@@ -84,8 +110,7 @@ TEST_CASE("PDB parser: 1ubq with HETATM includes waters") {
 }
 
 TEST_CASE("PDB parser: default include_hetatm + waters excluded") {
-    auto path = locate_1ubq();
-    if (path.empty()) return;
+    auto path = require_1ubq();
     PdbParseOptions opts;
     opts.include_hetatm = true;
     // include_waters_ions defaults to false → 1ubq's 58 HOH should be skipped.
@@ -98,8 +123,7 @@ TEST_CASE("PDB parser: default include_hetatm + waters excluded") {
 }
 
 TEST_CASE("PDB parser: residue allowlist isolates a single residue") {
-    auto path = locate_1ubq();
-    if (path.empty()) return;
+    auto path = require_1ubq();
     // 1ubq has no bound ligand HETATM, but we can confirm the allowlist
     // mechanism by asking for just MET (the N-terminal methionine) and
     // checking we get atoms from that residue alone.
@@ -121,8 +145,7 @@ TEST_CASE("PDB parser: residue allowlist isolates a single residue") {
 // integral; the discrete sum × cell volume should match within a few %
 // (Gaussian cut at 4σ truncates a small tail, plus discretization).
 TEST_CASE("Density splat volume integral ≈ N·(2πσ²)^(D/2)") {
-    auto path = locate_1ubq();
-    if (path.empty()) return;
+    auto path = require_1ubq();
     auto const r = parse_pdb_file(path);
 
     // 2D slice through midplane, 4 Å thick.
@@ -163,8 +186,7 @@ TEST_CASE("Density splat volume integral ≈ N·(2πσ²)^(D/2)") {
 // field, run a 2D simulation, verify scattering is non-trivial relative
 // to an empty-medium baseline.
 TEST_CASE("1ubq slice produces non-trivial scattering vs empty baseline") {
-    auto path = locate_1ubq();
-    if (path.empty()) return;
+    auto path = require_1ubq();
     auto const r = parse_pdb_file(path);
     auto scene2d = slice_scene_xy_midplane(r.scene, 4.0_r);
     REQUIRE(scene2d.atoms.size() > 0u);

@@ -1,0 +1,133 @@
+name: ci
+
+# Deliberately minimal: build and test in both precisions, nothing more.
+# The GUI is off because it needs X11/GL dev libraries and would make the
+# job slow and fragile for no coverage gain. Clang, sanitizers, a thread
+# sweep and CUDA parity are wanted but are not in this workflow yet --
+# see bench/RESULTS_WL_POSE_001.md for what is still outstanding.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: float
+            double: "OFF"
+          - name: double
+            double: "ON"
+    name: gcc / ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build libomp-dev
+
+      - name: Report provenance
+        run: |
+          echo "commit:  ${GITHUB_SHA}"
+          echo "ref:     ${GITHUB_REF}"
+          cmake --version | head -1
+          g++ --version | head -1
+          nproc
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWAVELAB_BUILD_GUI=OFF \
+            -DWAVELAB_BUILD_PYTHON=OFF \
+            -DWAVELAB_DOUBLE_PRECISION=${{ matrix.double }} \
+            -DWAVELAB_BUILD_BENCH=ON \
+            -DWAVELAB_WERROR=ON
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j"$(nproc)"
+
+      # WL-OP-002C2. ctest runs each case with its working directory set to
+      # build/tests (doctest_discover_tests' default). Seven integration cases
+      # used to resolve data/pdb/ against the working directory and return
+      # early -- reporting as passed, having asserted nothing -- so they had
+      # never run in CI. Fixtures now resolve from WAVELAB_SOURCE_DIR and a
+      # miss is a hard failure. These three steps keep it that way:
+      # the suite is run from the repository root as well as the build tree,
+      # both must execute the SAME number of assertions, and the count is
+      # printed rather than left implicit in "all tests passed".
+      - name: Test from the repository root
+        run: ./build/bin/wavelab_tests | tee /tmp/wl_root.log
+
+      - name: Assertion counts must agree across working directories
+        run: |
+          cd build && ./bin/wavelab_tests | tee /tmp/wl_build.log
+          cd ..
+          root=$(grep -oE 'assertions: *[0-9]+' /tmp/wl_root.log | head -1 | grep -oE '[0-9]+')
+          bld=$(grep -oE 'assertions: *[0-9]+' /tmp/wl_build.log | head -1 | grep -oE '[0-9]+')
+          cases=$(grep -oE 'test cases: *[0-9]+' /tmp/wl_root.log | head -1 | grep -oE '[0-9]+')
+          echo "executed $cases test cases; assertions: root=$root build=$bld"
+          test -n "$root"
+          test "$root" = "$bld"
+
+      - name: A missing mandatory fixture must fail, not skip
+        run: |
+          mv data/pdb/1ubq.pdb /tmp/1ubq.pdb.bak
+          set +e
+          ./build/bin/wavelab_tests -tc="*1ubq*,*PDB*,*Density*" > /tmp/wl_miss.log 2>&1
+          rc=$?
+          set -e
+          mv /tmp/1ubq.pdb.bak data/pdb/1ubq.pdb
+          echo "exit without the fixture: $rc"
+          test "$rc" -ne 0
+          grep -q 'mandatory fixture' /tmp/wl_miss.log
+
+      # The bench executables were outside CI until WL-OP-001N. They are now
+      # compiled under -Werror in both precisions by the Build step above.
+      # Only the damping sweep is RUN here: it finishes in about 12 seconds,
+      # whereas the 001J and 001L benches are minutes-scale and would make
+      # every push slower for little extra coverage.
+      - name: Smoke-run the WL-OP-001N damping sweep
+        run: |
+          ./build/bin/damping_economics > /tmp/damping.csv
+          test -s /tmp/damping.csv
+          head -1 /tmp/damping.csv | grep -q '^kind,n,region'
+          test "$(grep -c ',' /tmp/damping.csv)" -ge 30
+
+      # End-to-end checks the unit tests cannot make: wavecli needs a scene
+      # source (--synthetic is 2D only and takes a shape), and the pose-mode
+      # conflict must exit 2 rather than silently picking a placement.
+      - name: Smoke-run wavecli (2D synthetic)
+        run: |
+          ./build/bin/wavecli --dim 2 --synthetic pocket \
+            --nx 64 --ny 64 --dx 1.0 --steps 50 --probes 8 -o /tmp/s2.json
+          test -s /tmp/s2.json
+
+      - name: Smoke-run wavecli (3D from PDB)
+        run: |
+          ./build/bin/wavecli --dim 3 --pdb data/pdb/apo/1HXB_apo.pdb \
+            --nx 32 --ny 32 --nz 32 --dx 1.5 --steps 50 --probes 8 \
+            --no-hydrogens -o /tmp/s3.json
+          test -s /tmp/s3.json
+
+      - name: Contradictory pose flags must be rejected
+        run: |
+          set +e
+          ./build/bin/wavecli --dim 3 --pdb data/pdb/apo/1HXB_apo.pdb \
+            --nx 32 --ny 32 --nz 32 --dx 1.5 --steps 10 \
+            --add-pdb data/ligands/extracted/1HXB_ROC.pdb --include-hetatm \
+            --pose-mode keep --place-at 1,2,3 -o /dev/null >/dev/null 2>&1
+          rc=$?
+          set -e
+          test "$rc" -eq 2 || { echo "expected exit 2, got $rc"; exit 1; }
+          echo "pose conflict rejected with exit 2"

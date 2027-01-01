@@ -1,0 +1,109 @@
+WL-OP-002E5 -- the strict-gap sweep
+13x13 grid, 242 ambient, source (4,3), mu = 2/25, damping 1/10 unless stated.
+Every figure computed on 3 primes and reported only if they agree.
+
+## G1 -- the deficit over 65 damping patterns
+
+| pattern | k | dihedral | dim V | dim R | 2 dim V | deficit |
+|---|---|---|---|---|---|---|
+| single (1,1) | 1 | no | 98 | 196 | 196 | 0 |
+| single (1,6) | 1 | no | 74 | 148 | 148 | 0 |
+| single (3,9) | 1 | no | 78 | 156 | 156 | 0 |
+| single (4,3) | 1 | no | 51 | 102 | 102 | 0 |
+| single (6,1) | 1 | no | 90 | 180 | 180 | 0 |
+| single (6,6) | 1 | yes | 64 | 128 | 128 | 0 |
+| single (8,4) | 1 | no | 76 | 152 | 152 | 0 |
+| single (11,11) | 1 | no | 98 | 196 | 196 | 0 |
+| pair (3,3)+(9,9) | 2 | no | 84 | 168 | 168 | 0 |
+| pair (1,1)+(11,11) | 2 | no | 104 | 208 | 208 | 0 |
+| pair (6,1)+(6,11) | 2 | no | 96 | 192 | 192 | 0 |
+| pair (2,5)+(7,8) | 2 | no | 107 | 214 | 214 | 0 |
+| pair (6,5)+(6,7) | 2 | no | 96 | 192 | 192 | 0 |
+| pair (5,6)+(7,6) | 2 | no | 80 | 160 | 160 | 0 |
+| plus5 at (6,6) | 5 | yes | 103 | 146 | 206 | **60** |
+| plus5 at (4,4) | 5 | no | 99 | 198 | 198 | 0 |
+| plus5 at (3,8) | 5 | no | 113 | 226 | 226 | 0 |
+| plus5 at (5,7) | 5 | no | 114 | 228 | 228 | 0 |
+| plus5 at (8,8) | 5 | no | 103 | 206 | 206 | 0 |
+| block3x3 at (6,6) | 9 | yes | 115 | 170 | 230 | **60** |
+| block3x3 at (4,4) | 9 | no | 114 | 228 | 228 | 0 |
+| block3x3 at (3,8) | 9 | no | 118 | 236 | 236 | 0 |
+| block3x3 at (5,7) | 9 | no | 117 | 234 | 234 | 0 |
+| block3x3 at (8,8) | 9 | no | 114 | 228 | 228 | 0 |
+| row 1 | 11 | no | 99 | 198 | 198 | 0 |
+| col 1 | 11 | no | 88 | 176 | 176 | 0 |
+| row 2 | 11 | no | 90 | 180 | 180 | 0 |
+| col 2 | 11 | no | 88 | 176 | 176 | 0 |
+| row 4 | 11 | no | 72 | 144 | 144 | 0 |
+| col 4 | 11 | no | 84 | 168 | 168 | 0 |
+| row 6 | 11 | no | 89 | 178 | 178 | 0 |
+| col 6 | 11 | no | 71 | 142 | 142 | 0 |
+| row 9 | 11 | no | 99 | 198 | 198 | 0 |
+| col 9 | 11 | no | 72 | 144 | 144 | 0 |
+| main diagonal | 11 | no | 108 | 216 | 216 | 0 |
+| anti diagonal | 11 | no | 108 | 216 | 216 | 0 |
+| both diagonals | 21 | yes | 113 | 166 | 226 | **60** |
+| ring inset 0 | 40 | yes | 121 | 182 | 242 | **60** |
+| ring inset 1 | 32 | yes | 120 | 180 | 240 | **60** |
+| ring inset 2 | 24 | yes | 115 | 170 | 230 | **60** |
+| four corners | 4 | yes | 111 | 162 | 222 | **60** |
+| entire interior | 121 | yes | 51 | 102 | 102 | 0 |
+| interior minus source | 120 | no | 51 | 102 | 102 | 0 |
+| centred X of 9 | 9 | yes | 114 | 168 | 228 | **60** |
+| square of 4 at radius 2 | 4 | yes | 77 | 122 | 154 | **32** |
+| square of 4 at radius 3 | 4 | yes | 91 | 146 | 182 | **36** |
+| square of 4 at radius 4 | 4 | yes | 95 | 142 | 190 | **48** |
+| square of 4 at radius 5 | 4 | yes | 111 | 162 | 222 | **60** |
+| cross of 4 at radius 2 | 4 | yes | 90 | 132 | 180 | **48** |
+| cross of 4 at radius 3 | 4 | yes | 90 | 144 | 180 | **36** |
+| cross of 4 at radius 4 | 4 | yes | 92 | 136 | 184 | **48** |
+| cross of 4 at radius 5 | 4 | yes | 102 | 144 | 204 | **60** |
+| two concentric rings | 64 | yes | 121 | 182 | 242 | **60** |
+| random k=3 seed 1 | 3 | no | 111 | 222 | 222 | 0 |
+| random k=3 seed 2 | 3 | no | 104 | 208 | 208 | 0 |
+| random k=3 seed 3 | 3 | no | 110 | 220 | 220 | 0 |
+| random k=8 seed 1 | 8 | no | 116 | 232 | 232 | 0 |
+| random k=8 seed 2 | 8 | no | 116 | 232 | 232 | 0 |
+| random k=8 seed 3 | 8 | no | 117 | 234 | 234 | 0 |
+| random k=15 seed 1 | 15 | no | 120 | 240 | 240 | 0 |
+| random k=15 seed 2 | 15 | no | 119 | 238 | 238 | 0 |
+| random k=15 seed 3 | 15 | no | 119 | 238 | 238 | 0 |
+| random k=30 seed 1 | 30 | no | 121 | 242 | 242 | 0 |
+| random k=30 seed 2 | 30 | no | 121 | 242 | 242 | 0 |
+| random k=30 seed 3 | 30 | no | 121 | 242 | 242 | 0 |
+
+primes disagreed: 0;  odd dim R: 0;  odd deficit: 0
+
+deficit histogram:  0 x48  32 x1  36 x2  48 x3  60 x11
+distinct nonzero deficits: 4
+
+## G2 -- the same patterns at other damping values
+
+| pattern | d | dim V | dim R | 2 dim V | deficit |
+|---|---|---|---|---|---|
+| E3 cluster of 5 | 1/10 | 103 | 146 | 206 | 60 |
+| E3 cluster of 5 | 1/3 | 103 | 146 | 206 | 60 |
+| E3 cluster of 5 | 2/5 | 103 | 146 | 206 | 60 |
+| E3 cluster of 5 | 3/10 | 103 | 146 | 206 | 60 |
+| E3 cluster of 5 | 1/7 | 103 | 146 | 206 | 60 |
+| E6 boundary ring | 1/10 | 121 | 182 | 242 | 60 |
+| E6 boundary ring | 1/3 | 121 | 182 | 242 | 60 |
+| E6 boundary ring | 2/5 | 121 | 182 | 242 | 60 |
+| E6 boundary ring | 3/10 | 121 | 182 | 242 | 60 |
+| E6 boundary ring | 1/7 | 121 | 182 | 242 | 60 |
+
+## G3 -- distinct damping values per cell
+
+| pattern | values | dim V | dim R | 2 dim V | deficit |
+|---|---|---|---|---|---|
+| E3 cluster of 5 | 1,2,3,.../100 | 103 | 206 | 206 | 0 |
+| E3 cluster of 5 | pseudo-random/100 | 103 | 206 | 206 | 0 |
+| E6 boundary ring | 1,2,3,.../100 | 121 | 242 | 242 | 0 |
+| E6 boundary ring | pseudo-random/100 | 121 | 242 | 242 | 0 |
+
+## G6 -- growth of the closure by word length against the Krylov sequence by step
+
+E3 cluster of 5: closure saturates at word length 28 with dim 103; Krylov saturates at step 145 with dim 146
+  closure by length: 1 2 3 4 5 7 10 14 18 22 26 31 36 41 46 51 56 61 66 71 75 79 83 87 91 94 97 100 103
+E6 boundary ring: closure saturates at word length 15 with dim 121; Krylov saturates at step 181 with dim 182
+  closure by length: 1 2 3 5 8 13 19 28 39 52 67 83 98 108 116 121

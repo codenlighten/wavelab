@@ -1,0 +1,81 @@
+======================================================================================
+WL-RANK-001 -- Cross-Ligand Ranking Beyond Size
+======================================================================================
+runs: 129/129  complete=True
+validity: PASS (0 problem runs)
+relocation notices (expected, --pose-mode center): 129/129
+candidates: 43 (3 active, 40 decoy); size-matched subset: 15 (3 active, 12 decoy)
+heavy-atom range 6-49; matched subset 42-49
+
+--- Baseline: do the classical descriptors separate? (matched set) ---
+  clash            AUC_2 = 0.861   exact p = 0.0703
+  contacts         AUC_2 = 0.833   exact p = 0.1011
+  lj               AUC_2 = 0.528   exact p = 0.9451
+  min_dist         AUC_2 = 0.583   exact p = 0.7341
+  shape_comp       AUC_2 = 0.944   exact p = 0.0176
+  coulomb_crude    AUC_2 = 0.972   exact p = 0.0088
+  heavy            AUC_2 = 0.917   exact p = 0.0374
+
+--- legacy (n=15 matched, 455 permutations) ---
+  feature                   AUC_2(matched)  exact p   Holm p   AUC_2(full)  rho(size)
+  regional_energy               0.806     0.1363   1.0000       0.900     +0.748
+  angular_anisotropy            0.611     0.6330   1.0000       0.575     -0.552
+  angular_entropy_norm          0.611     0.6330   1.0000       0.650     +0.605
+  focus_score                   0.556     0.8440   1.0000       0.567     +0.345
+  total_energy                  0.556     0.8066   1.0000       0.567     -0.413
+  cos_v2_to_native              0.542     0.9231   1.0000       0.700     +0.260
+  spectral_centroid_spread      0.528     0.9451   1.0000       0.650     -0.274
+  entropy                       0.528     0.9451   1.0000       0.521     -0.360
+
+--- N06 (n=15 matched, 455 permutations) ---
+  feature                   AUC_2(matched)  exact p   Holm p   AUC_2(full)  rho(size)
+  total_energy                  0.944     0.0176   0.1407       0.558     +0.516
+  angular_anisotropy            0.889     0.0484   0.3385       0.767     +0.453
+  angular_entropy_norm          0.889     0.0484   0.3385       0.758     -0.318
+  cos_v2_to_native              0.875     0.1319   0.5275       0.750     -0.107
+  regional_energy               0.861     0.0703   0.3516       0.667     +0.771
+  focus_score                   0.694     0.3648   1.0000       0.717     +0.697
+  entropy                       0.694     0.3648   1.0000       0.717     -0.697
+  spectral_centroid_spread      0.611     0.6330   1.0000       0.833     -0.196
+
+--- N08 (n=15 matched, 455 permutations) ---
+  feature                   AUC_2(matched)  exact p   Holm p   AUC_2(full)  rho(size)
+  total_energy                  1.000     0.0044   0.0352       0.625     +0.751
+  regional_energy               0.889     0.0484   0.3385       0.683     +0.928
+  angular_entropy_norm          0.667     0.4484   1.0000       0.675     -0.341
+  angular_anisotropy            0.639     0.5363   1.0000       0.667     +0.419
+  focus_score                   0.611     0.6330   1.0000       0.650     -0.159
+  entropy                       0.611     0.6330   1.0000       0.650     +0.159
+  spectral_centroid_spread      0.583     0.7341   1.0000       0.517     -0.255
+  cos_v2_to_native              0.500     1.0000   1.0000       0.850     -0.375
+
+--------------------------------------------------------------------------------------
+FROZEN PASS MARKS
+  R1: some feature, matched set, N06 or N08, AUC_2 >= 0.75 and Holm p < 0.05
+  R2: that feature has |rho with heavy-atom count| <= 0.50 on the full set
+
+  R1: PASS
+      N08  total_energy             AUC_2 1.000  Holm p 0.0352  rho(size) +0.751
+  R2: FAIL -- every separating feature is size-correlated.
+
+  VERDICT: FAIL -- size in disguise, again
+
+--- S1 resolution: AUC_2 on the matched set, by excitation ---
+  feature                       legacy       N06       N08
+  regional_energy               0.806     0.861     0.889
+  cos_v2_to_native              0.542     0.875     0.500
+  angular_anisotropy            0.611     0.889     0.639
+  angular_entropy_norm          0.611     0.889     0.667
+  spectral_centroid_spread      0.528     0.611     0.583
+  focus_score                   0.556     0.694     0.611
+  total_energy                  0.556     0.944     1.000
+  entropy                       0.528     0.694     0.611
+
+--- S3 partial correlation with the label, controlling size + 6 descriptors (underpowered; descriptive) ---
+  legacy   best: angular_anisotropy       partial rho = +0.2042
+  N06      best: spectral_centroid_spread partial rho = -0.1503
+  N08      best: regional_energy          partial rho = -0.4267
+
+--- S4 frequency agreement (N06 vs N08, matched AUC_2) ---
+  Spearman across 8 features: +0.6303
+======================================================================================
